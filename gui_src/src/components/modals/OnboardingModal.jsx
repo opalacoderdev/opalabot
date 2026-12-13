@@ -57,7 +57,11 @@ export default function OnboardingModal({ onClose, onComplete }) {
     const config = {
       project_name: t('onboarding.pilotProjectName'),
       project_path: PILOT_PROJECT_PATH,
-      mode: 'auto'
+      mode: 'auto',
+      // The pilot's instructor skill is written in this language. The saved
+      // setting is empty until the user picks one, so the server cannot know
+      // what the interface resolved to.
+      lang: i18n.language
     };
     if (modelId) config.model = modelId;
     return finishOnboarding(config);

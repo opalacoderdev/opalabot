@@ -39,6 +39,26 @@ def normalize_lang(lang: Optional[str]) -> str:
     return "en" if tag.startswith("en") else "pt"
 
 
+def resolve_lang(requested: Optional[str] = None) -> str:
+    """The guide language for a request, as the user sees the interface.
+
+    Order: the language the caller names (the front-end knows its own resolved UI
+    language), then the saved ``lang`` setting, then the OS language. The saved
+    setting is ``""`` by default, meaning "detect from the OS"; handing that empty
+    value straight to :func:`normalize_lang` selected the Portuguese guide for every
+    user who never picked a language, whatever their interface showed.
+    """
+    from .config import DEFAULT_LANG
+    from .ui_settings import load_ui_settings
+
+    tag = (
+        str(requested or "").strip()
+        or str(load_ui_settings().get("lang") or "").strip()
+        or DEFAULT_LANG
+    )
+    return normalize_lang(tag)
+
+
 def guide_path(lang: Optional[str] = None) -> str:
     """Absolute path of the guide file for ``lang``."""
     return os.path.join(GUIDES_DIR, f"tutorial.{normalize_lang(lang)}.md")

@@ -3348,12 +3348,10 @@ class AsyncHTTPServer:
             
             if "piloto" in project_name.lower() or "pilot" in project_name.lower():
                 from opalabot.onboarding import PILOT_SKILL_NAME, pilot_skill_content
-                from opalabot.ui_settings import load_ui_settings
                 from opalabot.skills import write_skills_yaml
+                from opalabot.tutorial import resolve_lang
 
-                cfg = load_ui_settings()
-                lang = cfg.get("lang", "pt")
-                skill_content = pilot_skill_content(lang)
+                skill_content = pilot_skill_content(resolve_lang(data.get("lang")))
 
                 skill_dir = os.path.join(abs_path, ".opalabot", "skills", PILOT_SKILL_NAME)
                 os.makedirs(skill_dir, exist_ok=True)
@@ -4086,7 +4084,7 @@ class AsyncHTTPServer:
             from opalabot.project import (
                 ChatNotFoundError, ProjectStore, TUTORIAL_CHAT_NAME, tutorial_chat_id,
             )
-            from opalabot.tutorial import load_intro, topic_menu
+            from opalabot.tutorial import load_intro, topic_menu, resolve_lang
             from opalabot.ui_settings import load_ui_settings
             store = ProjectStore(db_path=DEFAULT_DB_PATH)
             project_name = data.get("project_name")
@@ -4096,7 +4094,7 @@ class AsyncHTTPServer:
             if not store.exists(project_name):
                 self.send_response(writer, 404, b'{"error":"project not found"}', "application/json")
                 return
-            lang = data.get("lang") or load_ui_settings().get("lang", "pt")
+            lang = resolve_lang(data.get("lang"))
             chat_id = tutorial_chat_id(project_name)
             created = False
             try:
@@ -4135,9 +4133,8 @@ class AsyncHTTPServer:
             # The question menu on its own, for a tutorial chat reopened from the chat
             # sidebar after a reload. Reusing /api/tutorial/open here would also return
             # the history and overwrite what the panel already rendered.
-            from opalabot.tutorial import topic_menu
-            from opalabot.ui_settings import load_ui_settings
-            lang = query.get("lang", [""])[0] or load_ui_settings().get("lang", "pt")
+            from opalabot.tutorial import topic_menu, resolve_lang
+            lang = resolve_lang(query.get("lang", [""])[0])
             self.send_response(writer, 200, json.dumps({
                 "topics": topic_menu(lang),
             }, ensure_ascii=False).encode('utf-8'), "application/json")
@@ -4145,7 +4142,7 @@ class AsyncHTTPServer:
         elif path == '/api/tutorial/answer' and method == 'POST':
             from opalabot.config import DEFAULT_DB_PATH
             from opalabot.project import ChatNotFoundError, ProjectStore, tutorial_chat_id
-            from opalabot.tutorial import get_topic
+            from opalabot.tutorial import get_topic, resolve_lang
             from opalabot.ui_settings import load_ui_settings
             store = ProjectStore(db_path=DEFAULT_DB_PATH)
             project_name = data.get("project_name")
@@ -4153,7 +4150,7 @@ class AsyncHTTPServer:
             if not project_name or not topic_id:
                 self.send_response(writer, 400, b'{"error":"project_name and topic_id required"}', "application/json")
                 return
-            lang = data.get("lang") or load_ui_settings().get("lang", "pt")
+            lang = resolve_lang(data.get("lang"))
             topic = get_topic(topic_id, lang)
             if topic is None:
                 # Answering the nearest topic instead would reply to a question the

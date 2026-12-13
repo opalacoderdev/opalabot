@@ -23,6 +23,7 @@ from opalabot.tutorial import (
     load_intro,
     load_topics,
     normalize_lang,
+    resolve_lang,
     topic_menu,
     tutorial_system_block,
 )
@@ -41,6 +42,40 @@ def test_normalize_lang_maps_ui_tags_onto_the_two_guides():
     assert normalize_lang("") == "pt"
     assert normalize_lang(None) == "pt"
     assert normalize_lang("de") == "pt"
+
+
+def _stored_lang(monkeypatch, stored, os_lang):
+    """Pretend the saved setting and the OS language are ``stored`` and ``os_lang``."""
+    monkeypatch.setattr("opalabot.ui_settings.load_ui_settings", lambda: {"lang": stored})
+    monkeypatch.setattr("opalabot.config.DEFAULT_LANG", os_lang)
+
+
+def test_resolve_lang_prefers_the_language_the_caller_names(monkeypatch):
+    _stored_lang(monkeypatch, "pt-BR", "pt")
+    assert resolve_lang("en") == "en"
+
+
+def test_resolve_lang_uses_the_saved_setting_when_the_caller_names_none(monkeypatch):
+    _stored_lang(monkeypatch, "en", "pt")
+    assert resolve_lang() == "en"
+    assert resolve_lang("") == "en"
+
+
+def test_resolve_lang_follows_the_os_when_nothing_was_ever_chosen(monkeypatch):
+    # The saved setting is "" until the user picks a language. That used to reach
+    # normalize_lang as-is and select the Portuguese guide, and with it a Portuguese
+    # pilot skill, for an English interface.
+    _stored_lang(monkeypatch, "", "en")
+    assert resolve_lang() == "en"
+    _stored_lang(monkeypatch, "", "pt")
+    assert resolve_lang() == "pt"
+
+
+def test_pilot_skill_for_an_english_ui_with_no_saved_language_is_english(monkeypatch):
+    _stored_lang(monkeypatch, "", "en")
+    content = pilot_skill_content(resolve_lang("en-US"))
+    assert "# OpalaBot Instructor" in content
+    assert "Instrutor" not in content.split("\n## ", 1)[0]
 
 
 def test_both_guides_expose_the_same_topics_in_the_same_order():

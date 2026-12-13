@@ -1754,11 +1754,8 @@ def chat_orchestrator_system_prompt(project, store=None) -> str:
     tutorial_block = ""
     if getattr(project, "current_chat_id", "") == tutorial_chat_id(project.name):
         try:
-            from .tutorial import tutorial_system_block
-            from .ui_settings import load_ui_settings
-            tutorial_block = "\n" + tutorial_system_block(
-                load_ui_settings().get("lang", "pt")
-            )
+            from .tutorial import resolve_lang, tutorial_system_block
+            tutorial_block = "\n" + tutorial_system_block(resolve_lang())
         except Exception:
             tutorial_block = ""
 
