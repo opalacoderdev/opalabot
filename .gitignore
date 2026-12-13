@@ -1,0 +1,166 @@
+# --- Environment & Local Config ---
+*.env
+.env
+*.env*
+.venv
+*.venv
+node_modules/
+plan.md
+build_staging*
+
+# --- Project runtime isolation ---
+.opalacoder/
+
+# --- Generated frontend build ---
+/opalabot/gui/
+
+# --- Python bytecode and caches ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+
+# --- Native and executable outputs ---
+*.so
+*.exe
+*.dll
+*.pyd
+*.com
+*.scr
+*.sys
+
+# --- Archive and Release Artifacts ---
+*.zip
+# ...except the Asset Store catalog: skill and template packages are shipped
+# content, not build output, so they have to stay in the repository.
+!opalabot/assetstore/**/*.zip
+!templates/*.zip
+!mcp_plugins/*.zip
+*.tar.gz
+*.7z
+*.rar
+*.gz
+
+# --- Distribution and packaging ---
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+# Source, not a Python build directory.
+!mobile/src/lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# --- Windows installers and Store packages ---
+*.msi
+*.msm
+*.msix
+*.msixupload
+*.msixbundle
+*.appx
+*.appxupload
+*.appxbundle
+*.cab
+/installer/
+/msix-output/
+
+# --- PyInstaller ---
+*.manifest
+*.spec
+!OpalaBot.spec
+
+# --- Installer and packaging inputs ---
+*.iss
+!packaging/windows/OpalaBot.iss
+*.aip
+*.wixobj
+*.wixpdb
+*.wixlib
+*.wixmst
+*.wixout
+*.msixsym
+*.appxsym
+
+# --- Certificates, private keys, and credentials ---
+*.key
+*.pem
+*.pfx
+*.p12
+*.pkcs12
+*.jks
+*.keystore
+*.cer
+*.crt
+*.token
+snapcraft-login
+snapcraft-login*
+snapcraft.login
+snapcraft.login*
+*.login
+license.dat
+id_rsa
+id_rsa.*
+id_ed25519
+id_ed25519.*
+*credentials*.json
+*secret*.json
+.secrets/
+secrets/
+
+# --- Testing and coverage ---
+htmlcov/
+.tox/
+.nox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+.hypothesis/
+.pytest_cache/
+cover/
+
+# --- Databases & Logs ---
+*.sqlite
+*.sqlite3
+*.sqlite3-journal
+*.sqlite-shm
+*.sqlite-wal
+*.log
+
+# --- Virtual environments ---
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+
+# --- IDEs and editors ---
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+*.db
+.omnime/
+
+# --- Snap packages (build artifacts) ---
+/*.snap
+.opalabot/
+
+# --- OAuth client injected at build time (see scripts/embed_google_client.py) ---
+/opalabot/cloud/providers/bundled_google_client.json

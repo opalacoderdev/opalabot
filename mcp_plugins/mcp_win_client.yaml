@@ -1,0 +1,9 @@
+mcp_plugin:
+  name: "Windows control"
+  version: "2.0.0"
+  description: "Lets the agent automate this Windows desktop: find and drive controls by name through UI Automation, manage windows and processes, type any text, press hotkeys, use the mouse, take screenshots and run PowerShell. Every call asks for your approval."
+  platforms: [windows]
+  platform_note: "Windows 11"
+  connector_id: windows
+  entry: server.py
+  requirements: requirements.txt

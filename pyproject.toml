@@ -1,0 +1,133 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "opalabot"
+version = "0.2.57"
+description = "OpalaBot: a free, open-source AI bot for the desktop and the terminal - files, code, shell, web, documents and background monitors"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [
+    { name = "Gilzamir Gomes" }
+]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+]
+dependencies = [
+    "pyyaml>=6.0",
+    "pydantic>=2.0.0",
+    "networkx>=3.0",
+    "tenacity>=8.0",
+    # MCP connectors (agenticblocks/tools/mcp_client.py, opalabot/connectors/) use the
+    # 2.x client API (`mcp.Client`, `mcp_types`, the OAuth client provider), verified
+    # against 2.3.0. 2.x depends on httpx2, which requires Python >= 3.11 -- the
+    # reason `requires-python` is 3.11.
+    "mcp>=2.3.0",
+    "python-dotenv>=1.0.0",
+    "rich>=13.0.0",
+    # The REPL's input line (opalabot/cli_input.py): history, completion and a
+    # prompt that stays open while a turn runs, on every platform -- Windows
+    # has no `readline`.
+    "prompt_toolkit>=3.0.43",
+    "numpy>=1.21.0",
+    "instructor>=1.15.1",
+    # 1.109.0 is the first release whose `ollama_chat/` transform keeps the id of
+    # assistant tool calls, so tool results keep their `tool_call_id` on every
+    # route (see tests/test_tool_result_ids_route.py).
+    "litellm>=1.109.0",
+    "tiktoken>=0.8.0",
+    "chromadb>=0.4.0",
+    # Symbol extraction for search_code (opalabot/code_index.py). Declared here
+    # and not only in requirements.txt: a pip install without it degraded to the
+    # regex path silently.
+    "tree-sitter>=0.25.0",
+    "tree-sitter-language-pack>=1.8.0",
+    "ddgs>=6.0",
+    "Pillow>=10.0.0",
+    "python-docx>=1.1.2",
+    "python-pptx>=0.6.23",
+    "openpyxl>=3.1.0",
+    # Reads and writes PDF annotations for the standalone PDF viewer
+    # (opalabot/pdf_annotations.py). Pinned explicitly rather than relied on
+    # through pymupdf4llm: a user-facing feature should not hang off another
+    # package's transitive dependency.
+    "pymupdf>=1.24.0",
+    "pymupdf4llm>=0.0.17",
+    "duckduckgo-search>=6.4.0",
+    "pytest-asyncio>=0.23.0",
+]
+
+# The base install is the command-line interface: `pip install opalabot` (or
+# `uv tool install opalabot`) gives a working agent -- projects, skills, tools,
+# LaTeX compilation through a `tectonic` on PATH -- with no desktop stack.
+#
+# The desktop application needs the `gui` extra. Qt alone is several hundred MB
+# that the CLI never imports: every Qt and pywebview import in the package is
+# inside a function of `opalabot/ide_server.py`, so requiring them of every
+# install only made the CLI expensive, never more capable. `opalabot --gui`
+# without the extra fails with a diagnostic naming it (opalabot/cli.py), rather
+# than falling back to a different interface than the one that was asked for.
+[project.optional-dependencies]
+embeddings = ["sentence-transformers>=3.0.0"]
+
+# Local speech-to-text for the chat's dictation button (opalabot/transcription.py).
+# MIT, CPU-only, and it brings ctranslate2 + av rather than torch. Models are
+# downloaded on demand, not bundled.
+speech = ["faster-whisper>=1.1.0"]
+
+gui = [
+    "pywebview>=4.0",
+    "pywinpty>=2.0.0; sys_platform == 'win32'",
+    # The Windows window is WebView2 through WinForms (opalabot/windows_webview.py),
+    # and the monitors' tray icon is a WinForms NotifyIcon (monitors/tray_windows.py):
+    # both import pythonnet. pywebview already requires it on Windows; it is
+    # declared because OpalaBot imports it itself.
+    "pythonnet>=3.0.0; sys_platform == 'win32'",
+    # Qt is the window on macOS and Linux only; Windows has none (PROJECT_DESIGN.md
+    # 2.16.1). Oldest Qt verified to run OpalaBot; see requirements.txt (6.8: PDF
+    # viewer breaks; 6.10.2: agent crashes). One shared ceiling keeps all four on
+    # the same Qt minor: PyQt6-WebEngine does not constrain PyQt6-Qt6, and PyQt6
+    # 6.12 alone broke a build.
+    "PyQt6>=6.11.0,<6.12; sys_platform != 'win32'",
+    "PyQt6-Qt6>=6.11.2,<6.12; sys_platform != 'win32'",
+    "PyQt6-WebEngine>=6.11.0,<6.12; sys_platform != 'win32'",
+    "PyQt6-WebEngine-Qt6>=6.11.2,<6.12; sys_platform != 'win32'",
+    "qtpy>=2.4.0; sys_platform != 'win32'",
+    "faster-whisper>=1.1.0",
+]
+
+# What the packaged desktop releases install.
+all = [
+    "opalabot[gui,embeddings]",
+]
+
+[project.urls]
+"Homepage" = "https://github.com/opalacoderdev/opalabot"
+"Bug Tracker" = "https://github.com/opalacoderdev/opalabot/issues"
+
+[project.scripts]
+opalabot = "opalabot.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["opalabot", "agenticblocks"]
+# The Google OAuth client is injected at build time and is .gitignore'd, and
+# hatchling drops VCS-ignored files by default — which shipped every installed
+# build without a client, so Cloud sync could only answer
+# "this build carries no Google OAuth client" and sent the user to the Google
+# Cloud console. `artifacts` is the exception list for exactly this: generated
+# files that must be packaged. A missing file simply does not match, so a
+# checkout without credentials still builds.
+artifacts = [
+    "opalabot/cloud/providers/bundled_google_client.json",
+    "opalabot/web_rag_seeds.json",
+]
+
+[tool.hatch.build.targets.wheel.force-include]
+"config.yaml" = "opalabot/config.yaml"
+"skills" = "opalabot/skills"
+"templates" = "opalabot/assetstore/templates"
+"mcp_plugins" = "opalabot/assetstore/mcp_plugins"
