@@ -6,13 +6,15 @@
  * desktop's LLM search engine behind it. A search API with a key typed on the
  * phone (Brave Search, Tavily, Ollama) can be chosen instead; with one chosen
  * but no key, `web_search` says so rather than searching somewhere else — the
- * user's questions go only where they sent them. Off turns it off.
+ * user's questions go only where they sent them. OpalaBot's LLM search can
+ * also be chosen on its own, as the desktop's `llm_rag` provider: the chat's
+ * model finds the pages itself, and no search engine is asked. Off turns it off.
  *
  * Requests go through the same transport as the model calls (native HTTP on the
  * device), so CORS does not decide which sites a page can be read from.
  */
 
-import { builtinSearch, formatResults } from './builtinSearch.js';
+import { builtinSearch, formatResults, llmSearch } from './builtinSearch.js';
 import { WebError } from './errors.js';
 import { htmlToText } from './html.js';
 import { ToolInputError } from './tools.js';
@@ -29,7 +31,9 @@ export const MAX_DOWNLOAD_CHARS = 2_000_000;
  * reads `{title, url, snippet}` out of the provider's answer.
  */
 export const WEB_SEARCH_PROVIDERS = {
-  builtin: { label: 'OpalaBot', builtin: true },
+  // `builtin`: OpalaBot's own, keyless. `labelKey`: the name shown in Settings.
+  builtin: { label: 'OpalaBot', builtin: true, labelKey: 'settings.webSearchBuiltin' },
+  llm: { label: 'OpalaBot LLM', builtin: true, llm: true, labelKey: 'settings.webSearchLlm' },
   brave: {
     label: 'Brave Search',
     keyUrl: 'https://api-dashboard.search.brave.com/',
@@ -144,6 +148,7 @@ export function createWebTools({ transport, getSearch, complete, language = 'en'
         }
         const provider = WEB_SEARCH_PROVIDERS[search.provider];
         if (!provider) throw new WebError(`The web search provider "${search.provider}" is not known to this version of the app.`);
+        if (provider.llm) return llmSearch({ query, count, transport, complete, signal });
         if (provider.builtin) return builtinSearch({ query, count, language, transport, complete, signal });
         if (!search.apiKey) {
           throw new WebError(`${provider.label} has no API key on this phone. Tell the user to enter it in Settings > Web search.`);

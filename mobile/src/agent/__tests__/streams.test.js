@@ -109,3 +109,24 @@ test('a refusal page from in front of the API is summarised, not dumped', async 
       && !error.message.includes('<'),
   );
 });
+
+test('toolChoice none keeps the tools declared and forbids a call, in both protocols', async () => {
+  const tools = [{ name: 'read_file', description: 'd', parameters: { type: 'object', properties: {} } }];
+  const openai = sseTransport([openAiChunks({ content: 'ok' }), openAiChunks({ content: 'ok' })]);
+  await streamOpenAiChat({ transport: openai, baseUrl: 'https://x/v1', model: 'm', messages: [], tools, toolChoice: 'none' });
+  await streamOpenAiChat({ transport: openai, baseUrl: 'https://x/v1', model: 'm', messages: [], tools });
+  assert.equal(openai.requests[0].json.tool_choice, 'none');
+  assert.equal(openai.requests[0].json.tools.length, 1);
+  assert.equal('tool_choice' in openai.requests[1].json, false);
+
+  const stop = { events: [
+    { data: { type: 'content_block_start', index: 0, content_block: { type: 'text' } } },
+    { data: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'ok' } } },
+    { data: { type: 'message_delta', delta: { stop_reason: 'end_turn' } } },
+    { data: { type: 'message_stop' } },
+  ] };
+  const anthropic = sseTransport([stop]);
+  await streamAnthropicChat({ transport: anthropic, baseUrl: 'https://api.anthropic.com', apiKey: 'k', model: 'c', messages: [{ role: 'user', content: 'q' }], tools, toolChoice: 'none' });
+  assert.deepEqual(anthropic.requests[0].json.tool_choice, { type: 'none' });
+  assert.equal(anthropic.requests[0].json.tools.length, 1);
+});

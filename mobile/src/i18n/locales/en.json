@@ -149,7 +149,9 @@
     "webSearchKeyHint": "No key saved yet. Get one at {{url}}",
     "webSearchOff": "Web search is off: the assistant says so when a question needs it.",
     "webSearchBuiltin": "OpalaBot (no key needed)",
-    "webSearchBuiltinHint": "OpalaBot's own search, as on the desktop: it asks DuckDuckGo, Bing and Wikipedia at once. When they return nothing, the chat's model looks for the answer itself, reading pages from portals it knows. You can also choose a search service with your own API key; the key stays on this phone, encrypted like the model keys."
+    "webSearchBuiltinHint": "OpalaBot's own search, as on the desktop: it asks DuckDuckGo, Bing and Wikipedia at once. When they return nothing, the chat's model looks for the answer itself, reading pages from portals it knows. You can also choose a search service with your own API key; the key stays on this phone, encrypted like the model keys.",
+    "webSearchLlm": "OpalaBot LLM search (no key needed)",
+    "webSearchLlmHint": "As the desktop's LLM search: no search engine is asked. The chat's model looks for the answer itself, starting from portals it knows and reading up to 5 pages per search. Slower, and it uses the model's tokens (up to about 10 calls per search), but it does not depend on DuckDuckGo or Bing answering well."
   },
   "picker": {
     "title": "Model for this chat",

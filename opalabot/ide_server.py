@@ -5763,6 +5763,27 @@ class AsyncHTTPServer:
             except Exception as e:
                 self.send_response(writer, 500, json.dumps({"error": str(e)}).encode('utf-8'), "application/json")
 
+        elif path == '/api/settings/providers/models' and method == 'GET':
+            # The models a connection's provider offers, for the Add Model
+            # form's "Load models" (opalabot/provider_models.py).
+            from opalabot.models_store import get_connection
+            from opalabot.provider_models import ProviderModelsError, list_provider_models
+            connection_id = query.get('connection_id', [''])[0]
+            if not connection_id:
+                self.send_response(writer, 400, b'{"error":"connection_id is required"}', "application/json")
+                return
+            connection = get_connection(connection_id)
+            if not connection:
+                self.send_response(writer, 404, json.dumps({"error": f"No connection with id {connection_id}."}).encode('utf-8'), "application/json")
+                return
+            try:
+                models = await asyncio.to_thread(list_provider_models, connection)
+                self.send_response(writer, 200, json.dumps({"models": models}).encode('utf-8'), "application/json")
+            except ProviderModelsError as e:
+                self.send_response(writer, 502, json.dumps({"error": str(e)}).encode('utf-8'), "application/json")
+            except Exception as e:
+                self.send_response(writer, 500, json.dumps({"error": str(e)}).encode('utf-8'), "application/json")
+
         elif path == '/api/settings/providers' and method == 'DELETE':
             from opalabot.models_store import delete_connection
             try:

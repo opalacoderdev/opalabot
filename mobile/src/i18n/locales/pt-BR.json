@@ -149,7 +149,9 @@
     "webSearchKeyHint": "Nenhuma chave salva ainda. Obtenha uma em {{url}}",
     "webSearchOff": "A busca na web está desligada: o assistente avisa quando uma pergunta precisar dela.",
     "webSearchBuiltin": "OpalaBot (sem chave)",
-    "webSearchBuiltinHint": "A busca própria do OpalaBot, como no desktop: consulta DuckDuckGo, Bing e Wikipédia ao mesmo tempo. Quando não retornam nada, o próprio modelo da conversa procura a resposta, lendo páginas de portais que conhece. Você também pode escolher um serviço de busca com sua própria chave de API; a chave fica neste celular, criptografada como as chaves dos modelos."
+    "webSearchBuiltinHint": "A busca própria do OpalaBot, como no desktop: consulta DuckDuckGo, Bing e Wikipédia ao mesmo tempo. Quando não retornam nada, o próprio modelo da conversa procura a resposta, lendo páginas de portais que conhece. Você também pode escolher um serviço de busca com sua própria chave de API; a chave fica neste celular, criptografada como as chaves dos modelos.",
+    "webSearchLlm": "Busca por LLM do OpalaBot (sem chave)",
+    "webSearchLlmHint": "Como a busca por LLM do desktop: nenhum buscador é consultado. O próprio modelo da conversa procura a resposta, partindo de portais que conhece e lendo até 5 páginas por busca. É mais lenta e gasta tokens do modelo (até cerca de 10 chamadas por busca), mas não depende de o DuckDuckGo ou o Bing responderem bem."
   },
   "picker": {
     "title": "Modelo deste chat",

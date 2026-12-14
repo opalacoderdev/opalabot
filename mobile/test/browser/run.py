@@ -400,6 +400,9 @@ async def main(headful: bool, shots: str) -> int:
             check("OpalaBot's own search is chosen by default, with no key to type",
                   await page.js("[...document.querySelectorAll('select')].some((s) => s.value === 'builtin' "
                                 "&& s.selectedOptions[0].textContent === 'OpalaBot (no key needed)')"))
+            check("OpalaBot's LLM search can be chosen on its own, as on the desktop",
+                  await page.js("[...document.querySelectorAll('select option')].some((o) => o.value === 'llm' "
+                                "&& o.textContent === 'OpalaBot LLM search (no key needed)')"))
             await page.click_text("Add connection")
             await page.wait("document.querySelector('.card input[type=password]')")
             await page.type(".card input[type=password]", "sk-test")

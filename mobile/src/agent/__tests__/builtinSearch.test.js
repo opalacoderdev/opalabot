@@ -125,6 +125,29 @@ test('when every engine fails, the chat model searches by reading pages, and the
   assert.match(toolMessage.content, /- https:\/\/en\.wikipedia\.org\/wiki\/Wiles \(Wiles\)/);
 });
 
+test('the LLM search chosen on its own asks no search engine', async () => {
+  const transport = routes({
+    'https://en.wikipedia.org/wiki/Fermat': { text: '<html><head><title>Fermat</title></head><body><p>Stated in 1637.</p></body></html>' },
+  });
+  const replies = [
+    { content: '', reasoning: '', toolCalls: [{ id: 'f1', name: 'fetch_page', arguments: '{"url":"https://en.wikipedia.org/wiki/Fermat"}' }] },
+    { content: '[{"title":"Fermat","source":"Wikipedia","url":"https://en.wikipedia.org/wiki/Fermat","relevance":0.9,"snippet":"Stated in 1637."}]', reasoning: '', toolCalls: [] },
+  ];
+  const complete = async () => replies.shift();
+  const tools = createWebTools({ transport, getSearch: async () => ({ provider: 'llm', apiKey: '' }), complete, language: 'en' });
+  const result = await tools.find((t) => t.name === 'web_search').run({ query: 'when did Fermat state his theorem' });
+  assert.match(result, /\*\*Fermat\*\* — \[Wikipedia\]\(https:\/\/en\.wikipedia\.org\/wiki\/Fermat\)\nStated in 1637\./);
+  assert.match(result, /LLM search, run on the chat's model: it read pages it chose, without a search engine/);
+  assert.deepEqual(transport.requests.map((request) => request.url), ['https://en.wikipedia.org/wiki/Fermat']);
+});
+
+test('the LLM search chosen on its own needs the chat model, and says so', async () => {
+  const transport = routes({});
+  const tools = createWebTools({ transport, getSearch: async () => ({ provider: 'llm', apiKey: '' }), complete: null, language: 'en' });
+  await assert.rejects(tools.find((t) => t.name === 'web_search').run({ query: 'q' }), /runs on the chat's model, and this chat has none/);
+  assert.equal(transport.requests.length, 0);
+});
+
 test('the LLM search reads each URL once and stops at its page budget', async () => {
   const transport = routes({
     'https://lite.duckduckgo.com/': { status: 202 },
@@ -148,6 +171,29 @@ test('the LLM search reads each URL once and stops at its page budget', async ()
   assert.equal(transport.requests.filter((request) => request.url.startsWith('https://site.org/')).length, 5);
   // No JSON from the model: the pages it read are the results.
   assert.match(result, /\*\*https:\/\/site\.org\/a\*\* — \[site\.org\]/);
+});
+
+test('an LLM search out of steps is asked for its JSON results with tool calls off', async () => {
+  const transport = routes({
+    'https://lite.duckduckgo.com/': { status: 202 },
+    'https://www.bing.com/': { status: 202 },
+    ...wikipediaEmpty,
+    'https://site.org/': (request) => ({ text: `<title>${request.url}</title><p>body</p>` }),
+  });
+  let n = 0;
+  let finalRequest = null;
+  const complete = async (request) => {
+    if (request.toolChoice === 'none') {
+      finalRequest = { ...request, messages: [...request.messages] };
+      return { content: '[{"title": "Found", "url": "https://site.org/found", "relevance": 0.9, "snippet": "s"}]', reasoning: '', toolCalls: [] };
+    }
+    // Never stops on its own: the same page budget message comes back each time.
+    return { content: '', reasoning: '', toolCalls: [{ id: `c${n}`, name: 'fetch_page', arguments: JSON.stringify({ url: `https://site.org/${n++}` }) }] };
+  };
+  const result = await builtinSearch({ query: 'q', count: 3, language: 'en', transport, complete, limiter: noWait });
+  assert.ok(finalRequest);
+  assert.equal(finalRequest.messages.at(-1).content, 'Return ONLY a JSON array of up to 3 objects with keys title, url, relevance, snippet.');
+  assert.match(result, /\*\*Found\*\* — \[site\.org\]\(https:\/\/site\.org\/found\)/);
 });
 
 test('without a model to fall back on, a failed metasearch is reported with each engine', async () => {

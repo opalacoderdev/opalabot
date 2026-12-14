@@ -15,7 +15,7 @@ import { ProviderError } from './errors.js';
  * @param {(req: object) => Promise<{status: number, body: AsyncIterable<string>, text: () => Promise<string>}>} options.transport
  */
 export async function streamOpenAiChat({
-  transport, baseUrl, apiKey, model, messages, tools = [], params = {}, signal, onText, onReasoning, extraHeaders = {},
+  transport, baseUrl, apiKey, model, messages, tools = [], toolChoice = '', params = {}, signal, onText, onReasoning, extraHeaders = {},
 }) {
   const body = {
     model,
@@ -28,6 +28,9 @@ export async function streamOpenAiChat({
       type: 'function',
       function: { name: tool.name, description: tool.description, parameters: tool.parameters },
     }));
+    // 'none': the tools stay declared (the history may hold calls to them) but
+    // the model must answer in text.
+    if (toolChoice) body.tool_choice = toolChoice;
   }
   const headers = { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...extraHeaders };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;

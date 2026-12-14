@@ -28,6 +28,13 @@
  * gets a `system` alert instead, telling it to split the work when the cause
  * was the limit; repeats of the same call stop the turn like any repeated
  * failure.
+ *
+ * When the step limit is reached the turn is not simply dropped: as the
+ * desktop's agents do (agenticblocks `on_max_iterations="return_last"` with a
+ * `final_answer_prompt`), the model gets one more call with tool calls turned
+ * off (`toolChoice: 'none'`) and a `system` message saying the budget is spent,
+ * and answers from what it already found. A model that still calls a tool, or
+ * says nothing, there ends the turn with the step-limit diagnostic as before.
  */
 
 import { AgentLimitError } from './errors.js';
@@ -55,6 +62,18 @@ export const OLLAMA_TOOL_CALL_JSON_ALERT =
   + 'were not valid JSON. Retry the same action through the native tool-calling API '
   + 'with valid, compact JSON arguments: inside a JSON string, write a line break as '
   + '\\n and a backslash as \\\\, never as a raw character.';
+
+/**
+ * The `system` message of the forced final call once the step budget is spent.
+ * Without it the call looks like one more step to a model mid-research, and it
+ * answers with another tool call (the desktop observed this; see
+ * `LLMAgentBlock.final_answer_prompt`).
+ */
+export const FINAL_ANSWER_PROMPT =
+  'Your step budget for this turn is spent and no tools can be called any more. '
+  + 'Write your final answer to the user now, from what you have already found, in the '
+  + 'language the user wrote in. If that does not settle the question, say plainly what '
+  + 'you found and what is still missing.';
 
 /**
  * Ollama parses tool-call arguments on the server, so a model that writes a raw
@@ -97,7 +116,9 @@ export function malformedToolCallAlert(name, error, truncated) {
     + 'complete, valid JSON object as its arguments.';
 }
 
-export async function runAgentTurn({ complete, messages, tools, approve, onEvent = () => {}, signal, maxSteps = MAX_STEPS }) {
+export async function runAgentTurn({
+  complete, messages, tools, approve, onEvent = () => {}, signal, maxSteps = MAX_STEPS, finalAnswerPrompt = FINAL_ANSWER_PROMPT,
+}) {
   const history = [...messages];
   const byName = new Map(tools.map((tool) => [tool.name, tool]));
   const schemas = tools.map(({ name, description, parameters }) => ({ name, description, parameters }));
@@ -197,7 +218,53 @@ export async function runAgentTurn({ complete, messages, tools, approve, onEvent
     // After the results, so the batch's tool block stays contiguous.
     if (alerts.length) history.push({ role: 'system', content: alerts.join('\n\n') });
   }
-  throw new AgentLimitError(`The model did not finish within ${maxSteps} steps; the turn was stopped.`);
+  const content = await forcedFinalAnswer({
+    complete, history, schemas, signal, onEvent, maxSteps, finalAnswerPrompt,
+    onReasoningText: (text) => { reasoning += (reasoning ? '\n' : '') + text; },
+  });
+  progress.push(`step limit (${maxSteps}) reached; asked for a final answer without tools`);
+  history.push({ role: 'assistant', content });
+  return { content, reasoning, progress, messages: history, budgetExhausted: true };
+}
+
+/**
+ * The call made once the step budget is spent: tool calls turned off, the
+ * budget stated, and the text it returns taken as the answer. Anything that is
+ * not an answer — a tool call, a tool call written as text, nothing — ends the
+ * turn with the step-limit diagnostic; it is never executed.
+ */
+async function forcedFinalAnswer({ complete, history, schemas, signal, onEvent, maxSteps, finalAnswerPrompt, onReasoningText }) {
+  const stopped = (why) => new AgentLimitError(
+    `The model did not finish within ${maxSteps} steps, and when asked for a final answer without tools it ${why}; the turn was stopped.`,
+  );
+  signal?.throwIfAborted?.();
+  onEvent({ type: 'step', step: maxSteps + 1, final: true });
+  history.push({ role: 'system', content: finalAnswerPrompt });
+  let response;
+  try {
+    response = await complete({
+      messages: history,
+      tools: schemas,
+      toolChoice: 'none',
+      signal,
+      onText: (delta) => onEvent({ type: 'text', delta }),
+      onReasoning: (delta) => onEvent({ type: 'reasoning', delta }),
+    });
+  } catch (error) {
+    if (!isOllamaToolCallJsonError(error)) throw error;
+    throw stopped('tried to call a tool again');
+  }
+  if (response.reasoning) onReasoningText(response.reasoning);
+  const content = String(response.content ?? '');
+  let why = '';
+  if (response.toolCalls?.length) why = 'tried to call a tool again';
+  else if (!content.trim()) why = 'answered with nothing';
+  else if (hasTextToolCall(content, schemas)) why = 'wrote a tool call as text';
+  if (why) {
+    onEvent({ type: 'retract' });
+    throw stopped(why);
+  }
+  return content;
 }
 
 function countFailure(failures, call) {

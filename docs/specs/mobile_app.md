@@ -17,7 +17,7 @@ file contract with the desktop is [chats_export.md](chats_export.md).
 | How its conversations reach the desktop | A per-device journal (`.opalabot/session/devices/<id>.json`), never `chats.json`. |
 | Agent | A small JavaScript loop in the app, not the desktop's MemGPT orchestrator. |
 | Tools | The same for every model, with no per-model feature choice: `list_files`, `read_file`, `search_files`, `edit_file`, `create_file`, `web_search`, `fetch_page`. Writes need approval, as on the desktop. |
-| Web search | OpalaBot's own by default, no key: a metasearch of DuckDuckGo Lite, Bing and Wikipedia, and the desktop's LLM search engine on the chat's model when they find nothing. A search API with a key typed on the phone (Brave Search, Tavily, Ollama) can be chosen instead, or search turned off. A chosen API without its key → the tool says so; no other service is tried. |
+| Web search | OpalaBot's own by default, no key: a metasearch of DuckDuckGo Lite, Bing and Wikipedia, and the desktop's LLM search engine on the chat's model when they find nothing. That LLM search can also be chosen on its own (*OpalaBot LLM search*, the desktop's `llm_rag` provider): no engine is asked. A search API with a key typed on the phone (Brave Search, Tavily, Ollama) can be chosen instead, or search turned off. A chosen API without its key → the tool says so; no other service is tried. |
 | What it cannot do | Compile LaTeX, run commands, checkpoints, git. The system prompt says so. |
 | Model credentials | Typed on the phone, stored encrypted with an Android Keystore key. Never uploaded, never read from the project (`.env` is not mirrored). |
 | Which model a chat uses | Chosen per chat from the model chip at the top of the chat: any model of any connection, or the desktop project's model when a connection can serve it. A new chat starts with the project's last pick; a chat keeps its own. Connections hold a list of models, typed or loaded from the provider (`/models`, Anthropic `/v1/models`). |
@@ -43,7 +43,13 @@ is general: `MemGPTAgentBlock.append_external_messages`.
 
 The loop keeps the desktop's contracts: an unknown tool or bad arguments are
 reported to the model, never rewritten into another call; a step limit (16) and
-a repeated-failure breaker (3) end runaway turns with a diagnostic.
+a repeated-failure breaker (3) end runaway turns. At the step limit the model is
+first asked once more, with tool calls off (`tool_choice: none`) and a `system`
+message saying the budget is spent, to answer from what it already found — the
+desktop's `on_max_iterations="return_last"` with a `final_answer_prompt`. Before
+that, a model that kept searching to the limit (DeepSeek V4.1 Flash, reported
+2026-12-14) lost the whole turn. Only if that last answer is no answer (a tool
+call, a text call, nothing) does the turn fail with the step-limit diagnostic.
 
 ## Web search: the desktop's, as far as a phone can run it
 
@@ -77,6 +83,15 @@ engines fail. The phone keeps that shape (`agent/builtinSearch.js`):
 - **Pace**: searches run one at a time, at least 2 s apart; one that would
   wait more than 15 s is refused with that reason; a search ends after 180 s.
   The same numbers as the desktop's.
+
+**The LLM search on its own** (`llmSearch`, provider `llm` in Settings, added
+2026-12-14): as the desktop offers `llm_rag` beside its metasearch, the phone
+offers the same engine as a choice, not only as the fallback. The fallback runs
+only when the engines return *nothing*, and a degraded engine returns results
+that are not empty (see *Open items*), so the engine never ran exactly when it
+was needed. Chosen, it asks no search engine; it needs the chat's model and says
+so without one, and keeps the 180 s limit. It costs model calls (up to 5 pages
+and 5 more steps per search) and depends on the model knowing where to look.
 
 A search API with a key (Brave Search, Tavily, Ollama web search) remains a
 choice in Settings; once chosen, it is the only service asked.
@@ -217,5 +232,18 @@ sides changed and keeps a conflict copy. Nothing under `.opalabot/` is writable.
 2. Background sync while the app is closed (WorkManager) is not implemented;
    the offline copy is refreshed while the app is open.
 3. Attachments (images, PDFs) in chat messages are not sent.
-4. The browser check runs with web security off; CORS of each provider from the
+4. **Search quality of the keyless engines** (measured 2026-12-14 from a
+   desktop with the app's User-Agent): DuckDuckGo Lite answered HTTP 202 (its
+   block) at once; Bing answered every query but, for a client like this one,
+   often with results that match one word of the query (*quem ganhou a copa do
+   mundo de 2022* → dictionary pages for *ganhou*; *who won the 2022 world cup*
+   → a clothing shop named *Won*; *previsão do tempo Fortaleza amanhã* →
+   another city's forecast) — the same with `Accept-Language`, session cookies
+   or the RSS output. Such results are not empty, so the LLM fallback does not
+   run, and a model keeps searching. `ddgs` itself ships its Bing engine
+   disabled. Brave's HTML search gave relevant results for six queries in a
+   row, then HTTP 429; its result links are opaque `/go/v1/…` redirects, also
+   in the desktop's `ddgs` today. The LLM search can now be chosen on its own
+   (above); what to do with the engines themselves is not yet decided.
+5. The browser check runs with web security off; CORS of each provider from the
    web view is not tested because the device does not use it.

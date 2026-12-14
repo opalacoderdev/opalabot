@@ -50,7 +50,7 @@ function safeJson(text) {
 }
 
 export async function streamAnthropicChat({
-  transport, baseUrl, apiKey, model, messages, tools = [], params = {}, signal, onText, onReasoning, extraHeaders = {},
+  transport, baseUrl, apiKey, model, messages, tools = [], toolChoice = '', params = {}, signal, onText, onReasoning, extraHeaders = {},
 }) {
   const { system, messages: wire } = toAnthropicMessages(messages);
   const { max_tokens: maxTokens, ...rest } = params;
@@ -64,6 +64,9 @@ export async function streamAnthropicChat({
   if (system) body.system = system;
   if (tools.length) {
     body.tools = tools.map((tool) => ({ name: tool.name, description: tool.description, input_schema: tool.parameters }));
+    // The API refuses tool_use blocks in the history unless tools are declared,
+    // so 'none' keeps them declared and forbids a new call.
+    if (toolChoice) body.tool_choice = { type: toolChoice };
   }
   const response = await transport({
     url: `${baseUrl.replace(/\/+$/, '')}/v1/messages`,

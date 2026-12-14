@@ -4,6 +4,7 @@
  * keyed by connection id; nothing else here is secret.
  */
 
+import { WEB_SEARCH_PROVIDERS } from '../agent/web.js';
 import { newId } from './keys.js';
 
 const SETTINGS_KEY = 'settings';
@@ -81,7 +82,7 @@ export function webSearchProvider(settings) {
 export async function webSearchOf(settings, plugin) {
   const provider = webSearchProvider(settings);
   if (provider === WEB_SEARCH_OFF) return null;
-  if (provider === 'builtin') return { provider, apiKey: '' };
+  if (WEB_SEARCH_PROVIDERS[provider]?.builtin) return { provider, apiKey: '' };
   return { provider, apiKey: await getSearchKey(plugin, provider) };
 }
 

@@ -203,6 +203,21 @@ export function ModelCatalogProvider({ children }) {
     }
   }, []);
 
+  // The model ids a saved connection's provider offers, read from the provider
+  // itself (opalabot/provider_models.py). Not catalog state: the caller offers
+  // them as names to pick from and registers only the one the user saves.
+  const listProviderModels = useCallback(async (connectionId) => {
+    try {
+      const res = await fetch(`${PROVIDERS_ENDPOINT}/models?${new URLSearchParams({ connection_id: connectionId })}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { ok: false, error: data.error || 'provider_models_failed' };
+      return { ok: true, models: Array.isArray(data.models) ? data.models : [] };
+    } catch (e) {
+      console.error(e);
+      return { ok: false, error: 'provider_models_failed' };
+    }
+  }, []);
+
   const deleteConnection = useCallback(async (connectionId) => {
     try {
       const res = await fetch(PROVIDERS_ENDPOINT, {
@@ -223,11 +238,11 @@ export function ModelCatalogProvider({ children }) {
   const value = useMemo(
     () => ({
       models, promptFeatureCatalog, refresh, saveModel, deleteModel, setDefaultModel, loadLocalOllamaModels,
-      connections, refreshConnections, saveConnection, deleteConnection,
+      connections, refreshConnections, saveConnection, deleteConnection, listProviderModels,
       startOpenRouterOAuth, completeOpenRouterOAuth, cancelOpenRouterOAuth,
     }),
     [models, promptFeatureCatalog, refresh, saveModel, deleteModel, setDefaultModel, loadLocalOllamaModels,
-      connections, refreshConnections, saveConnection, deleteConnection,
+      connections, refreshConnections, saveConnection, deleteConnection, listProviderModels,
       startOpenRouterOAuth, completeOpenRouterOAuth, cancelOpenRouterOAuth]
   );
 

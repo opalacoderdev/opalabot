@@ -62,3 +62,12 @@ test('a refused model list reports the provider\'s answer', async () => {
   const transport = sseTransport([{ status: 401, text: '{"error":"invalid key"}' }]);
   await assert.rejects(listProviderModels({ connection: connections[0], apiKey: 'bad', transport }), /HTTP 401.*invalid key/);
 });
+
+test('the keyless searches need no key; an API search reads its own', async () => {
+  const plugin = { secureGet: async ({ key }) => ({ value: key === 'searchKey.brave' ? 'bk' : null }) };
+  const { webSearchOf } = await import('../../project/settings.js');
+  assert.deepEqual(await webSearchOf({ webSearch: { provider: 'llm' } }, plugin), { provider: 'llm', apiKey: '' });
+  assert.deepEqual(await webSearchOf({ webSearch: { provider: '' } }, plugin), { provider: 'builtin', apiKey: '' });
+  assert.equal(await webSearchOf({ webSearch: { provider: 'none' } }, plugin), null);
+  assert.deepEqual(await webSearchOf({ webSearch: { provider: 'brave' } }, plugin), { provider: 'brave', apiKey: 'bk' });
+});

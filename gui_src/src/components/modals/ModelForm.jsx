@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import ProviderConnectionForm from './ProviderConnectionForm';
 import {
@@ -47,7 +47,7 @@ export default function ModelForm({
   formStyle,
 }) {
   const { t } = useTranslation();
-  const { promptFeatureCatalog } = useModelCatalog();
+  const { promptFeatureCatalog, listProviderModels } = useModelCatalog();
 
   const [connectionId, setConnectionId] = useState('');
   const [name, setName] = useState('');
@@ -77,6 +77,12 @@ export default function ModelForm({
   const [supportsSpeechSynthesis, setSupportsSpeechSynthesis] = useState(false);
   const [error, setError] = useState('');
   const [showNewConnection, setShowNewConnection] = useState(connections.length === 0);
+  // Names the selected connection's provider offers ("Load models"), shown as
+  // suggestions under the model name; cleared when the connection changes.
+  const [providerModels, setProviderModels] = useState([]);
+  const [providerModelsState, setProviderModelsState] = useState({ loading: false, message: '', failed: false });
+  const connectionIdRef = useRef(connectionId);
+  connectionIdRef.current = connectionId;
 
   useEffect(() => {
     if (editingModel) {
@@ -161,6 +167,39 @@ export default function ModelForm({
     setShowNewConnection(connections.length === 0);
   };
 
+  useEffect(() => {
+    setProviderModels([]);
+    setProviderModelsState({ loading: false, message: '', failed: false });
+  }, [connectionId]);
+
+  const handleLoadProviderModels = async () => {
+    if (!connectionId) return;
+    const requestedFor = connectionId;
+    setProviderModelsState({ loading: true, message: '', failed: false });
+    const result = await listProviderModels(requestedFor);
+    // The user may have picked another connection while this one answered.
+    if (requestedFor !== connectionIdRef.current) return;
+    if (!result.ok) {
+      setProviderModels([]);
+      setProviderModelsState({
+        loading: false,
+        failed: true,
+        message: t('modelForm.loadModelsFailed', {
+          message: result.error === 'provider_models_failed' ? t('modelForm.loadModelsUnreachable') : result.error,
+        }),
+      });
+      return;
+    }
+    setProviderModels(result.models);
+    setProviderModelsState({
+      loading: false,
+      failed: false,
+      message: result.models.length
+        ? t('modelForm.loadModelsLoaded', { count: result.models.length })
+        : t('modelForm.loadModelsEmpty'),
+    });
+  };
+
   const handleConnectionChange = (e) => {
     const val = e.target.value;
     if (val === NEW_CONNECTION_VALUE) {
@@ -196,6 +235,9 @@ export default function ModelForm({
   };
 
   const selectedConnection = connections.find(c => c.id === connectionId);
+  const registeredNames = new Set(existingModels
+    .filter(model => model.connection_id === connectionId && model.id !== editingModel?.id)
+    .map(model => model.name));
 
   // A window below the profile's minimum is allowed -- the user may know their
   // host -- but said out loud: Ollama would cut the request from the front,
@@ -426,13 +468,46 @@ export default function ModelForm({
 
         <div className="vscode-form-group">
           <label>{t('modelForm.modelNameLabel')}</label>
-          <input
-            type="text"
-            className="vscode-settings-input"
-            value={name}
-            onChange={e => setName(e.target.value)}
-            placeholder={t('modelForm.modelNamePlaceholder')}
-          />
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <input
+              type="text"
+              className="vscode-settings-input"
+              style={{ flex: 1, minWidth: 0 }}
+              value={name}
+              onChange={e => setName(e.target.value)}
+              placeholder={t('modelForm.modelNamePlaceholder')}
+              list={providerModels.length ? 'model-form-provider-models' : undefined}
+              autoComplete="off"
+            />
+            <button
+              type="button"
+              className="vscode-button-secondary"
+              onClick={handleLoadProviderModels}
+              disabled={!connectionId || showNewConnection || providerModelsState.loading}
+              title={connectionId ? t('modelForm.loadModelsHint') : t('modelForm.loadModelsNeedsConnection')}
+              style={{ whiteSpace: 'nowrap' }}
+            >
+              {providerModelsState.loading ? t('modelForm.loadingModels') : t('modelForm.loadModels')}
+            </button>
+          </div>
+          {providerModels.length > 0 && (
+            <datalist id="model-form-provider-models">
+              {providerModels.filter(model => !registeredNames.has(model)).map(model => (
+                <option key={model} value={model} />
+              ))}
+            </datalist>
+          )}
+          {providerModelsState.message && (
+            <span
+              role={providerModelsState.failed ? 'alert' : 'status'}
+              style={{
+                fontSize: '11px',
+                color: providerModelsState.failed ? 'var(--vscode-errorForeground)' : 'var(--vscode-descriptionForeground)',
+              }}
+            >
+              {providerModelsState.message}
+            </span>
+          )}
         </div>
 
         <div className="vscode-form-group">

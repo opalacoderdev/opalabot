@@ -108,12 +108,12 @@ function WebSearchSection({ services, settings, onChange }) {
         <span>{t('settings.webSearchProvider')}</span>
         <select value={provider} onChange={(event) => onChange({ ...settings, webSearch: { ...settings.webSearch, provider: event.target.value } })}>
           {Object.entries(WEB_SEARCH_PROVIDERS).map(([name, entry]) => (
-            <option key={name} value={name}>{entry.builtin ? t('settings.webSearchBuiltin') : entry.label}</option>
+            <option key={name} value={name}>{entry.labelKey ? t(entry.labelKey) : entry.label}</option>
           ))}
           <option value={WEB_SEARCH_OFF}>{t('settings.webSearchNone')}</option>
         </select>
       </label>
-      {preset?.builtin && <p className="muted small">{t('settings.webSearchBuiltinHint')}</p>}
+      {preset?.builtin && <p className="muted small">{t(preset.llm ? 'settings.webSearchLlmHint' : 'settings.webSearchBuiltinHint')}</p>}
       {needsKey && (
         <label className="field">
           <span>{t('settings.apiKey')}</span>

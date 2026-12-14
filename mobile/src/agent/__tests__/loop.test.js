@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { runAgentTurn, MAX_REPEATED_FAILURES } from '../loop.js';
+import { runAgentTurn, MAX_REPEATED_FAILURES, FINAL_ANSWER_PROMPT } from '../loop.js';
 import { createTools, normalizeProjectPath, ToolInputError } from '../tools.js';
 import { parseModelId, portableParams, resolveModel } from '../providers.js';
 import { AgentLimitError } from '../errors.js';
@@ -108,8 +108,55 @@ test('a turn that never answers hits the step limit', async () => {
   const complete = async () => ({ content: '', reasoning: '', toolCalls: [call('list_files', {}, `c${n++}`)] });
   await assert.rejects(
     runAgentTurn({ complete, messages: [], tools: createTools(memoryWorkspace({ a: 'x' })), approve: async () => true, maxSteps: 3 }),
-    /within 3 steps/,
+    /within 3 steps, and when asked for a final answer without tools it tried to call a tool again/,
   );
+});
+
+test('at the step limit the model answers once more, with tool calls turned off', async () => {
+  const requests = [];
+  let n = 0;
+  const complete = async (request) => {
+    requests.push({ ...request, messages: request.messages.map((m) => ({ ...m })) });
+    if (request.toolChoice === 'none') return { content: 'From what I found: x.', reasoning: 'wrap up', toolCalls: [] };
+    return { content: '', reasoning: '', toolCalls: [call('list_files', {}, `c${n++}`)] };
+  };
+  const events = [];
+  const result = await runAgentTurn({
+    complete, messages: [{ role: 'user', content: 'q' }], tools: createTools(memoryWorkspace({ a: 'x' })),
+    approve: async () => true, maxSteps: 3, onEvent: (event) => events.push(event),
+  });
+  assert.equal(result.content, 'From what I found: x.');
+  assert.equal(result.budgetExhausted, true);
+  assert.equal(requests.length, 4);
+  assert.ok(requests.slice(0, 3).every((request) => !request.toolChoice));
+  const final = requests[3];
+  // The tools stay declared (the history holds calls to them); calling one is off.
+  assert.equal(final.tools.length, 5);
+  assert.deepEqual(final.messages.at(-1), { role: 'system', content: FINAL_ANSWER_PROMPT });
+  assert.equal(final.messages.filter((m) => m.role === 'tool').length, 3);
+  assert.match(result.reasoning, /wrap up/);
+  assert.match(result.progress.at(-1), /step limit \(3\) reached/);
+  assert.deepEqual(events.filter((e) => e.type === 'step').map((e) => e.step), [1, 2, 3, 4]);
+});
+
+test('a final answer that is not an answer ends the turn; nothing is executed', async () => {
+  for (const [final, why] of [
+    [{ content: '', toolCalls: [] }, /answered with nothing/],
+    [{ content: '{"name": "list_files", "arguments": {}}', toolCalls: [] }, /wrote a tool call as text/],
+  ]) {
+    let n = 0;
+    const workspace = memoryWorkspace({ a: 'x' });
+    const complete = async (request) => (request.toolChoice === 'none'
+      ? { reasoning: '', ...final }
+      : { content: '', reasoning: '', toolCalls: [call('list_files', {}, `c${n++}`)] });
+    const events = [];
+    await assert.rejects(
+      runAgentTurn({ complete, messages: [], tools: createTools(workspace), approve: async () => true, maxSteps: 2, onEvent: (e) => events.push(e) }),
+      why,
+    );
+    assert.equal(events.filter((e) => e.type === 'tool_call').length, 2);
+    assert.equal(events.at(-1).type, 'retract');
+  }
 });
 
 test('model ids map to configured connections, and only to them', () => {

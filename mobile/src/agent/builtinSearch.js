@@ -399,10 +399,12 @@ export async function llmWebSearch({ query, count, complete, transport, signal, 
       approve: async () => false,
       signal,
       maxSteps: maxPages + 5,
+      // The desktop's final_answer_prompt for this engine (llm_web_search.py).
+      finalAnswerPrompt: `Return ONLY a JSON array of up to ${count} objects with keys title, url, relevance, snippet.`,
     });
     content = result.content;
   } catch (error) {
-    // Out of steps: what was read still answers, as the desktop's return_last.
+    // No answer even then: what was read still answers.
     if (!(error instanceof AgentLimitError)) throw error;
   }
   const parsed = parseJsonResults(content);
@@ -428,31 +430,17 @@ export function formatResults(query, results) {
 }
 
 /**
- * The built-in search: the metasearch, and the LLM engine when it finds
- * nothing. `complete` is the chat's model; without one the fallback cannot
- * run and the engines' failures are reported instead.
+ * Run `task(signal)` under the search's time limit: the caller's signal also
+ * stops it, and running out of time fails with that reason, not as a cancel.
  */
-export async function builtinSearch({
-  query, count, language, transport, complete, signal, limiter = sharedLimiter, engines = ENGINES, timeoutMs = SEARCH_TIMEOUT_MS,
-}) {
+async function withSearchTimeout(signal, timeoutMs, task) {
   const controller = new AbortController();
   const onAbort = () => controller.abort(signal.reason);
   if (signal?.aborted) controller.abort(signal.reason);
   else signal?.addEventListener('abort', onAbort, { once: true });
   const timer = setTimeout(() => controller.abort(new WebError(`The web search did not finish within ${timeoutMs / 1000} s.`)), timeoutMs);
   try {
-    const found = await limiter(() => metasearch({ query, count, language, transport, signal: controller.signal, engines }));
-    if (found.results.length) return formatResults(query, found.results);
-    if (!complete) {
-      throw new WebError(`No results for "${query}". ${found.failures.join('; ')}. Blocked and empty answers look the same, so this may be the engines throttling: waiting helps.`);
-    }
-    const results = await llmWebSearch({ query, count, complete, transport, signal: controller.signal });
-    // Said in the result, so neither the model nor the user takes these for
-    // the engines' own answers.
-    const note = `(The search engines returned nothing — ${found.failures.join('; ')}. `
-      + 'These results come from OpalaBot\'s LLM search, run on the chat\'s model.)';
-    if (!results.length) return `No results for "${query}". ${note}`;
-    return `${formatResults(query, results)}\n\n${note}`;
+    return await task(controller.signal);
   } catch (error) {
     if (controller.signal.aborted && !signal?.aborted && controller.signal.reason instanceof WebError) throw controller.signal.reason;
     throw error;
@@ -460,4 +448,43 @@ export async function builtinSearch({
     clearTimeout(timer);
     signal?.removeEventListener?.('abort', onAbort);
   }
+}
+
+/**
+ * The built-in search: the metasearch, and the LLM engine when it finds
+ * nothing. `complete` is the chat's model; without one the fallback cannot
+ * run and the engines' failures are reported instead.
+ */
+export async function builtinSearch({
+  query, count, language, transport, complete, signal, limiter = sharedLimiter, engines = ENGINES, timeoutMs = SEARCH_TIMEOUT_MS,
+}) {
+  return withSearchTimeout(signal, timeoutMs, async (searchSignal) => {
+    const found = await limiter(() => metasearch({ query, count, language, transport, signal: searchSignal, engines }));
+    if (found.results.length) return formatResults(query, found.results);
+    if (!complete) {
+      throw new WebError(`No results for "${query}". ${found.failures.join('; ')}. Blocked and empty answers look the same, so this may be the engines throttling: waiting helps.`);
+    }
+    const results = await llmWebSearch({ query, count, complete, transport, signal: searchSignal });
+    // Said in the result, so neither the model nor the user takes these for
+    // the engines' own answers.
+    const note = `(The search engines returned nothing — ${found.failures.join('; ')}. `
+      + 'These results come from OpalaBot\'s LLM search, run on the chat\'s model.)';
+    if (!results.length) return `No results for "${query}". ${note}`;
+    return `${formatResults(query, results)}\n\n${note}`;
+  });
+}
+
+/**
+ * The LLM search engine chosen as the search itself (Settings > Web search),
+ * as the desktop's `llm_rag` provider: no search engine is asked. It needs
+ * the chat's model; without one it says so.
+ */
+export async function llmSearch({ query, count, transport, complete, signal, timeoutMs = SEARCH_TIMEOUT_MS }) {
+  if (!complete) throw new WebError('The LLM web search runs on the chat\'s model, and this chat has none.');
+  return withSearchTimeout(signal, timeoutMs, async (searchSignal) => {
+    const results = await llmWebSearch({ query, count, complete, transport, signal: searchSignal });
+    const note = '(These results come from OpalaBot\'s LLM search, run on the chat\'s model: it read pages it chose, without a search engine.)';
+    if (!results.length) return `No results for "${query}". ${note}`;
+    return `${formatResults(query, results)}\n\n${note}`;
+  });
 }
