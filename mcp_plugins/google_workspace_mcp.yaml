@@ -1,0 +1,9 @@
+mcp_plugin:
+  name: "Google Docs, Sheets and Slides"
+  version: "1.0.0"
+  description: "Lets the agent find, read and edit your Google Docs, Sheets and Slides, and read their comments. It cannot delete, move or share files. Needs your own Google OAuth client (one-time setup in the README). Every call asks for your approval."
+  platforms: [windows, linux, macos]
+  platform_note: "Needs a Google Cloud OAuth client (Desktop app)"
+  connector_id: gworkspace
+  entry: server.py
+  requirements: requirements.txt

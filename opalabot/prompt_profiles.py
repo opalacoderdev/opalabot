@@ -174,6 +174,7 @@ _FULL_WORKER_TOOL_GUIDANCE = {
     "replace_content_range": "Replaces an inclusive 1-indexed line range in an existing file. Use it for surgical edits to large files.",
     "create_docx_file": "Creates a Word .docx file from Markdown-like text. Use it instead of writing raw binary DOCX content.",
     "create_pptx_file": "Creates a PowerPoint .pptx file from a JSON slide outline. Use it instead of writing raw binary PPTX content.",
+    "convert_office_document": "Converts an office document to another office format or to PDF with the user's LibreOffice.",
     "compile_latex": "Compiles a .tex document with Tectonic, the IDE's LaTeX engine, and reports errors and warnings with file:line locations. Use it to verify LaTeX you wrote or changed; never look for pdflatex, xelatex or latexmk in the shell.",
     "run_command": "Executes terminal commands (e.g., running tests, build scripts, or exploring the OS). Use it to interact with the environment and validate code.",
     "run_python_script": "Runs a Python script with the interpreter this environment actually uses, instead of guessing between python and python3. Use it for a skill's own processor script.",
@@ -391,10 +392,10 @@ PROMPT_FEATURES: tuple[PromptFeature, ...] = (
         tokens=400, detailed_tokens=400,
     ),
     PromptFeature(
-        "documents", ("create_docx_file", "create_pptx_file"),
+        "documents", ("create_docx_file", "create_pptx_file", "convert_office_document"),
         "- Word and PowerPoint files come from `create_docx_file` and `create_pptx_file`, never "
         "from raw binary writes.",
-        tokens=300, detailed_tokens=250,
+        tokens=500, detailed_tokens=450,
     ),
     PromptFeature("images", ("analyze_image", "generate_image"), tokens=350, detailed_tokens=350),
     PromptFeature(

@@ -114,7 +114,7 @@ def test_the_default_selection_talks_searches_runs_compiles_and_asks():
 
 def test_latex_and_documents_are_separate_groups():
     assert feature_tool_names(["latex"]) == {"compile_latex", "export_tex_to_docx"}
-    assert feature_tool_names(["documents"]) == {"create_docx_file", "create_pptx_file"}
+    assert feature_tool_names(["documents"]) == {"create_docx_file", "create_pptx_file", "convert_office_document"}
 
 
 def test_no_tool_belongs_to_two_groups():

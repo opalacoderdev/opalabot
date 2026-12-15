@@ -2328,6 +2328,38 @@ class AsyncHTTPServer:
             self.send_response(writer, 200, json.dumps({"found": found}).encode('utf-8'), "application/json")
             return
 
+        elif path == '/api/office/status' and method == 'GET':
+            from opalabot.office_converter import get_soffice_path
+            soffice = await asyncio.to_thread(get_soffice_path)
+            self.send_response(writer, 200, json.dumps({"found": soffice is not None}).encode('utf-8'), "application/json")
+            return
+
+        elif path == '/api/office/convert' and method == 'POST':
+            # Converts with the user's LibreOffice (opalabot/office_converter.py).
+            # It takes seconds, so it runs off the event loop. An existing output
+            # file is only replaced when the request says `overwrite`, which the
+            # UI sends after asking the user.
+            project_path = data.get('projectPath', '')
+            file_path = data.get('filePath', '')
+            target_format = data.get('format', '')
+            if not project_path or not file_path or not target_format:
+                self.send_response(writer, 400, json.dumps({
+                    "success": False, "error": "projectPath, filePath and format are required",
+                }).encode('utf-8'), "application/json")
+                return
+            try:
+                from opalabot.office_converter import convert_document
+                result = await asyncio.to_thread(
+                    convert_document, project_path, file_path, target_format,
+                    data.get('outputPath', ''), overwrite=bool(data.get('overwrite')),
+                )
+                self.send_response(writer, 200, json.dumps(result).encode('utf-8'), "application/json")
+            except ValueError as e:
+                self.send_response(writer, 400, json.dumps({"success": False, "error": str(e), "log": str(e)}).encode('utf-8'), "application/json")
+            except Exception as e:
+                self.send_response(writer, 500, json.dumps({"success": False, "error": str(e), "log": f"Conversion failed: {e}"}).encode('utf-8'), "application/json")
+            return
+
         elif path == '/api/latex/export-docx' and method == 'POST':
             project_path = data.get('projectPath', '')
             file_path = data.get('filePath', '')

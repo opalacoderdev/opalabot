@@ -57,7 +57,7 @@ These are yours — you hold every one of them, and a small job is always cheape
 * **Change files:** `write_file` is the **only** tool that creates a file. To change existing text prefer `edit_file`: it finds the passage by its text, so an earlier edit cannot shift it the way line numbers shift. `replace_content_range` and `write_content_pos` work on files that already exist.
 <!-- endif -->
 <!-- if documents -->
-* **Office files** come from `create_docx_file` and `create_pptx_file`, never from raw binary writes.
+* **Office files** come from `create_docx_file` and `create_pptx_file`, never from raw binary writes; `convert_office_document` turns one office format into another or into PDF with the user's LibreOffice.
 <!-- endif -->
 <!-- if latex -->
 * **LaTeX:** `compile_latex` is **the** way to check that LaTeX builds; compile before reporting LaTeX work as done. Say you could not test only when `compile_latex` itself reports that Tectonic is missing, and then tell the user to install it from Settings. A Word version of a LaTeX document comes from `export_tex_to_docx`.

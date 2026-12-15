@@ -4003,6 +4003,46 @@ export default function App() {
     }
   };
 
+  // Converts an office document to a PDF next to it with the user's
+  // LibreOffice, then opens the PDF in the viewer. An existing PDF of that
+  // name is replaced only after the user agrees.
+  const handleConvertToPdf = async (node) => {
+    setContextMenu(null);
+    if (!activeProject || !node) return;
+    const request = async (overwrite) => {
+      const res = await fetch('/api/office/convert', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projectPath: activeProject.project_path, filePath: node.path, format: 'pdf', overwrite }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok && !data.log) throw new Error(data.error || `HTTP ${res.status}`);
+      return data;
+    };
+    addLog('info', t('app.officeConverting', { path: node.path }));
+    try {
+      let data = await request(false);
+      if (!data.success && data.exists) {
+        const replace = await showConfirm(
+          t('app.officeConvertOverwrite', { path: data.relative_output_path }),
+          t('app.officeConvertTitle', 'Convert to PDF'),
+          { okLabel: t('app.officeConvertReplace', 'Replace'), destructive: true },
+        );
+        if (!replace) return;
+        data = await request(true);
+      }
+      if (!data.success) {
+        await showAlert(t('app.officeConvertError', { error: data.log || data.error || '' }));
+        return;
+      }
+      addLog('info', t('app.officeConverted', { path: data.relative_output_path }));
+      await fetchFiles();
+      await handleFileSelect(data.relative_output_path);
+    } catch (err) {
+      await showAlert(t('app.officeConvertError', { error: err.message }));
+    }
+  };
+
   const handleCopyNode = (node) => {
     setClipboardNode(node);
     setContextMenu(null);
@@ -6819,6 +6859,7 @@ export default function App() {
         handleCopyNodePath={handleCopyNodePath}
         handlePasteNode={handlePasteNode}
         handleOpenInSystem={handleOpenInSystem}
+        handleConvertToPdf={handleConvertToPdf}
         handleOpenToSide={(node) => { setContextMenu(null); openFileToSide(node.path); }}
         handleSetMainFile={handleSetMainFile}
         handleMoveToNode={handleOpenMoveModal}

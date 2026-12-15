@@ -715,6 +715,7 @@
     "moveTo": "Mover para...",
     "commandPalette": "Paleta de Comandos",
     "openInSystem": "Abrir com app padrão",
+    "convertToPdf": "Converter para PDF (LibreOffice)",
     "openToSide": "Abrir ao lado"
   },
   "tabContextMenu": {
@@ -1472,6 +1473,12 @@
     "importProjectErrorDetail": "Erro ao importar: {{error}}",
     "errorWithMessage": "Erro: {{error}}",
     "openSystemError": "Erro ao abrir no sistema: {{error}}",
+    "officeConverting": "Convertendo {{path}} para PDF com o LibreOffice...",
+    "officeConverted": "{{path}} criado.",
+    "officeConvertTitle": "Converter para PDF",
+    "officeConvertOverwrite": "{{path}} já existe. Substituir pelo novo PDF?",
+    "officeConvertReplace": "Substituir",
+    "officeConvertError": "Falha na conversão para PDF: {{error}}",
     "copyPathError": "Não foi possível copiar o caminho para a área de transferência: {{path}}",
     "openedInSystemApp": "Abrindo {{path}} no aplicativo padrão do sistema.",
     "pasteFailed": "Falha ao colar",

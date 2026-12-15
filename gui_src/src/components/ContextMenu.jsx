@@ -1,7 +1,8 @@
 import React, { useRef, useLayoutEffect } from 'react';
 import { readUiScale, viewportPxToApp } from '../utils/uiScale';
-import { Plus, FolderPlus, Upload, Edit2, Trash2, Copy, ClipboardPaste, ExternalLink, FolderInput, Columns2, Link2 } from 'lucide-react';
+import { Plus, FolderPlus, Upload, Edit2, Trash2, Copy, ClipboardPaste, ExternalLink, FolderInput, Columns2, Link2, FileOutput } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { canConvertToPdf } from '../utils/officeDocuments';
 
 // Floating right-click context menu for the file explorer.
 export default function ContextMenu({
@@ -16,6 +17,7 @@ export default function ContextMenu({
   handleCopyNodePath,
   handlePasteNode,
   handleOpenInSystem,
+  handleConvertToPdf,
   handleOpenToSide,
   handleSetMainFile,
   handleMoveToNode,
@@ -104,6 +106,15 @@ export default function ContextMenu({
             <ExternalLink size={13} style={{ color: 'var(--vscode-accent)' }} />
             <span>{t('contextMenu.openInSystem', 'Abrir com app padrão')}</span>
           </div>
+          {!rightClickedNode.isDirectory && handleConvertToPdf && canConvertToPdf(rightClickedNode.name) && (
+            <div
+              className="vscode-context-menu-item"
+              onClick={() => handleConvertToPdf(rightClickedNode)}
+            >
+              <FileOutput size={13} style={{ color: 'var(--vscode-accent)' }} />
+              <span>{t('contextMenu.convertToPdf', 'Convert to PDF (LibreOffice)')}</span>
+            </div>
+          )}
           <div
             className="vscode-context-menu-item"
             onClick={() => handleCopyNode(rightClickedNode)}

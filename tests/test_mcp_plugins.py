@@ -274,3 +274,20 @@ def test_gmail_server_pure_helpers():
     assert module._body_text(both) == "plain"
     with pytest.raises(ValueError, match="single-line"):
         module.create_draft("a@b.c", "x\nBcc: evil@x.y", "body")
+
+
+def test_shipped_zips_match_their_sources(tmp_path, monkeypatch):
+    """`python scripts/build_mcp_plugins.py` must be rerun after editing a plugin's sources."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("build_mcp_plugins", ROOT / "scripts" / "build_mcp_plugins.py")
+    builder = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(builder)
+    monkeypatch.setattr(builder, "OUTPUT", tmp_path)
+    sources = sorted(p for p in builder.SOURCES.iterdir() if p.is_dir())
+    assert sources
+    for plugin_dir in sources:
+        rebuilt = builder.build(plugin_dir).read_bytes()
+        shipped = ROOT / "mcp_plugins" / f"{plugin_dir.name}.zip"
+        assert shipped.is_file(), f"{shipped.name} is missing: run scripts/build_mcp_plugins.py"
+        assert shipped.read_bytes() == rebuilt, f"{shipped.name} is stale: run scripts/build_mcp_plugins.py"

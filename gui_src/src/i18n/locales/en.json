@@ -715,6 +715,7 @@
     "moveTo": "Move to...",
     "commandPalette": "Command Palette",
     "openInSystem": "Open with default app",
+    "convertToPdf": "Convert to PDF (LibreOffice)",
     "openToSide": "Open to the Side"
   },
   "tabContextMenu": {
@@ -1472,6 +1473,12 @@
     "importProjectErrorDetail": "Error importing: {{error}}",
     "errorWithMessage": "Error: {{error}}",
     "openSystemError": "Error opening in system: {{error}}",
+    "officeConverting": "Converting {{path}} to PDF with LibreOffice...",
+    "officeConverted": "Created {{path}}.",
+    "officeConvertTitle": "Convert to PDF",
+    "officeConvertOverwrite": "{{path}} already exists. Replace it with the new PDF?",
+    "officeConvertReplace": "Replace",
+    "officeConvertError": "Conversion to PDF failed: {{error}}",
     "copyPathError": "Could not copy the path to the clipboard: {{path}}",
     "openedInSystemApp": "Opened {{path}} in system default application.",
     "pasteFailed": "Failed to paste",

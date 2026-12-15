@@ -35,6 +35,8 @@ WRITE_TOOLS = {
 EXEC_TOOLS = {
     # Runs Tectonic and writes the PDF: execution authority, like a shell command.
     "compile_latex",
+    # Runs the user's LibreOffice and writes the converted file.
+    "convert_office_document",
     "run_command",
     "run_python_script",
     "run_background_command",

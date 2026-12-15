@@ -1383,6 +1383,29 @@ def export_tex_to_docx(tex_path: str, output_path: str = "") -> str:
     return f"Successfully exported DOCX to {result.get('relative_output_path') or result.get('output_path')}."
 
 
+@opalabot_tool(
+    name="convert_office_document",
+    is_safe=False,
+    description=(
+        "Convert a project document with the user's LibreOffice. Text (doc, docx, odt, rtf) to "
+        "pdf/docx/odt/doc/rtf/html/txt; spreadsheets (xls, xlsx, ods, csv) to pdf/xlsx/ods/xls/html/csv; "
+        "slides (ppt, pptx, odp) to pdf/pptx/odp/ppt. Without output_path the result replaces "
+        "the source's name with the new extension."
+    ),
+)
+def convert_office_document(path: str, target_format: str, output_path: str = "") -> str:
+    resolved_project = get_project_path()
+    AGENT_PROGRESS.update("convert_office_document", f"path={_preview(path)} to={_preview(target_format)}")
+    try:
+        from .office_converter import convert_document
+        result = convert_document(resolved_project, path, target_format, output_path)
+    except Exception as e:
+        raise ValueError(f"Error converting {_preview(path)}: {e}")
+    if not result.get("success"):
+        raise ValueError(result.get("log") or "Conversion failed.")
+    return f"Successfully converted {_preview(path)} to {result['relative_output_path']}."
+
+
 def _require_extension(path: str, allowed: set[str]) -> None:
     ext = Path(path).suffix.lower()
     if ext not in allowed:
@@ -3206,6 +3229,7 @@ def get_workspace_action_tools():
         create_docx_file,
         create_pptx_file,
         export_tex_to_docx,
+        convert_office_document,
         generate_image,
         compile_latex,
         run_command,
