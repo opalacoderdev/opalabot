@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Search, Plus, Trash2, Edit2, RefreshCw, Star, AlertTriangle } from 'lucide-react';
+import { X, Search, Plus, Trash2, Edit2, Download, Star, AlertTriangle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useModelCatalog } from '../../contexts/ModelCatalogProvider';
 import {
@@ -9,6 +9,7 @@ import {
 } from '../../utils/promptProfiles';
 import { useCustomDialog } from './CustomDialogProvider';
 import OpenRouterOAuthButton from './OpenRouterOAuthButton';
+import LoadModelsModal from './LoadModelsModal';
 
 export default function EditModelsModal({
   globalModels,
@@ -17,41 +18,15 @@ export default function EditModelsModal({
   onEditModel,
   onAddModel,
   onManageConnections,
-  onLoadLocalOllama,
   onSetDefaultModel
 }) {
   const { t } = useTranslation();
   const { promptFeatureCatalog } = useModelCatalog();
   const { showConfirm } = useCustomDialog();
   const [searchTerm, setSearchTerm] = useState('');
-  const [isLoadingLocalOllama, setIsLoadingLocalOllama] = useState(false);
-  const [localOllamaResult, setLocalOllamaResult] = useState(null);
-
-  const handleLoadLocalOllama = async () => {
-    setIsLoadingLocalOllama(true);
-    setLocalOllamaResult(null);
-    try {
-      setLocalOllamaResult(await onLoadLocalOllama());
-    } finally {
-      setIsLoadingLocalOllama(false);
-    }
-  };
-
-  const localOllamaResultText = () => {
-    if (!localOllamaResult) return '';
-    if (localOllamaResult.status === 'loaded') {
-      return localOllamaResult.count > 0
-        ? t('editModelsModal.localOllamaLoaded', { count: localOllamaResult.count })
-        : t('editModelsModal.localOllamaAlreadyConfigured');
-    }
-    if (localOllamaResult.status === 'ollama_not_installed') {
-      return t('editModelsModal.ollamaNotInstalled');
-    }
-    if (localOllamaResult.status === 'ollama_unavailable') {
-      return t('editModelsModal.ollamaUnavailable');
-    }
-    return t('editModelsModal.loadLocalOllamaFailed');
-  };
+  const [showLoadModels, setShowLoadModels] = useState(false);
+  // What the last Load Models import registered, shown above the list.
+  const [importResult, setImportResult] = useState(null);
 
 
   const filteredModels = globalModels.filter(m => 
@@ -61,6 +36,7 @@ export default function EditModelsModal({
   );
 
   return (
+    <>
     <div className="vscode-modal-overlay" onClick={onClose}>
       <div className="vscode-modal" style={{ width: '1050px', maxWidth: 'calc(95 * var(--ui-vw))', maxHeight: 'calc(80 * var(--ui-vh))', display: 'flex', flexDirection: 'column' }} onClick={e => e.stopPropagation()}>
         <div className="vscode-modal-header">
@@ -84,13 +60,9 @@ export default function EditModelsModal({
             </div>
             <button
               className="vscode-button-secondary"
-              onClick={handleLoadLocalOllama}
-              disabled={isLoadingLocalOllama}
+              onClick={() => { setImportResult(null); setShowLoadModels(true); }}
             >
-              <RefreshCw size={14} />
-              {isLoadingLocalOllama
-                ? t('editModelsModal.loadingLocalOllama')
-                : t('editModelsModal.loadLocalOllama')}
+              <Download size={14} /> {t('editModelsModal.loadModels')}
             </button>
             <button className="vscode-button-secondary" onClick={onManageConnections}>
               {t('editModelsModal.manageConnections')}
@@ -102,9 +74,9 @@ export default function EditModelsModal({
 
           <OpenRouterOAuthButton />
 
-          {localOllamaResult && (
+          {importResult && (
             <div role="status" style={{ padding: '8px', border: '1px solid var(--vscode-widget-border)', background: 'var(--vscode-input-background)', color: 'var(--vscode-descriptionForeground)', fontSize: '12px' }}>
-              {localOllamaResultText()}
+              {t('editModelsModal.modelsImported', importResult)}
             </div>
           )}
 
@@ -237,5 +209,12 @@ export default function EditModelsModal({
         </div>
       </div>
     </div>
+    {showLoadModels && (
+      <LoadModelsModal
+        onClose={() => setShowLoadModels(false)}
+        onImported={setImportResult}
+      />
+    )}
+    </>
   );
 }

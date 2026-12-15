@@ -888,7 +888,6 @@ export default function App() {
     saveModel: saveGlobalModel,
     deleteModel: deleteGlobalModel,
     setDefaultModel: setGlobalDefaultModel,
-    loadLocalOllamaModels: loadLocalOllamaCatalogModels,
     connections: providerConnections,
     refreshConnections: fetchProviderConnections,
     saveConnection: saveProviderConnection,
@@ -1393,7 +1392,6 @@ export default function App() {
 
   const handleGlobalModelDelete = (modelId) => deleteGlobalModel(modelId);
 
-  const handleLoadLocalOllamaModels = () => loadLocalOllamaCatalogModels();
   // Marks the catalog's global default model. A refusal is surfaced rather
   // than leaving the star where it was without a word.
   const handleSetDefaultModel = async (modelId) => {
@@ -6841,7 +6839,6 @@ export default function App() {
             setShowAddModelModal(true);
           }}
           onManageConnections={() => setShowEditProvidersModal(true)}
-          onLoadLocalOllama={handleLoadLocalOllamaModels}
           onSetDefaultModel={handleSetDefaultModel}
         />
       )}

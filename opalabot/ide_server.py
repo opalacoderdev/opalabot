@@ -5732,10 +5732,14 @@ class AsyncHTTPServer:
 
         # 7h3. Provider Connection Endpoints
         elif path == '/api/settings/providers' and method == 'GET':
-            from opalabot.models_store import load_connections
+            from opalabot.models_store import load_connections, local_ollama_connection
             try:
                 connections = load_connections()
-                self.send_response(writer, 200, json.dumps({"connections": connections}).encode('utf-8'), "application/json")
+                self.send_response(writer, 200, json.dumps({
+                    "connections": connections,
+                    # Offered by Load Models before it is registered.
+                    "local_ollama": local_ollama_connection(),
+                }).encode('utf-8'), "application/json")
             except Exception as e:
                 self.send_response(writer, 500, json.dumps({"error": str(e)}).encode('utf-8'), "application/json")
 
@@ -5764,15 +5768,18 @@ class AsyncHTTPServer:
                 self.send_response(writer, 500, json.dumps({"error": str(e)}).encode('utf-8'), "application/json")
 
         elif path == '/api/settings/providers/models' and method == 'GET':
-            # The models a connection's provider offers, for the Add Model
-            # form's "Load models" (opalabot/provider_models.py).
-            from opalabot.models_store import get_connection
+            # The models a connection's provider offers, for Edit Models'
+            # "Load models" dialog (opalabot/provider_models.py). The local
+            # Ollama server is listed before its connection is registered.
+            from opalabot.models_store import get_connection, local_ollama_connection
             from opalabot.provider_models import ProviderModelsError, list_provider_models
             connection_id = query.get('connection_id', [''])[0]
             if not connection_id:
                 self.send_response(writer, 400, b'{"error":"connection_id is required"}', "application/json")
                 return
             connection = get_connection(connection_id)
+            if not connection and connection_id == local_ollama_connection()["id"]:
+                connection = local_ollama_connection()
             if not connection:
                 self.send_response(writer, 404, json.dumps({"error": f"No connection with id {connection_id}."}).encode('utf-8'), "application/json")
                 return
@@ -5781,6 +5788,24 @@ class AsyncHTTPServer:
                 self.send_response(writer, 200, json.dumps({"models": models}).encode('utf-8'), "application/json")
             except ProviderModelsError as e:
                 self.send_response(writer, 502, json.dumps({"error": str(e)}).encode('utf-8'), "application/json")
+            except Exception as e:
+                self.send_response(writer, 500, json.dumps({"error": str(e)}).encode('utf-8'), "application/json")
+
+        elif path == '/api/settings/providers/models/import' and method == 'POST':
+            # Registers the models the user kept checked in "Load models".
+            from opalabot.models_store import import_connection_models
+            names = data.get("names")
+            if not isinstance(names, list):
+                self.send_response(writer, 400, b'{"error":"names must be a list"}', "application/json")
+                return
+            try:
+                added = import_connection_models(str(data.get("connection_id") or ""), names)
+                self.send_response(writer, 200, json.dumps({
+                    "models": added,
+                    "added_count": len(added),
+                }).encode('utf-8'), "application/json")
+            except ValueError as e:
+                self.send_response(writer, 400, json.dumps({"error": str(e)}).encode('utf-8'), "application/json")
             except Exception as e:
                 self.send_response(writer, 500, json.dumps({"error": str(e)}).encode('utf-8'), "application/json")
 

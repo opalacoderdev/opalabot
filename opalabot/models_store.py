@@ -875,6 +875,78 @@ def ensure_local_ollama_connection() -> str:
     return _LOCAL_OLLAMA_CONNECTION_ID
 
 
+def local_ollama_connection() -> Dict[str, Any]:
+    """The local Ollama connection, registered or not.
+
+    The registered row when there is one; otherwise the row
+    `ensure_local_ollama_connection` would register, with ``registered`` False,
+    so a model picker can offer the local server before it is saved.
+    """
+    registered = get_connection(_LOCAL_OLLAMA_CONNECTION_ID)
+    if registered:
+        return {**registered, "registered": True}
+    return {
+        "id": _LOCAL_OLLAMA_CONNECTION_ID,
+        "label": "Local Ollama",
+        "provider": "ollama",
+        "api_key": "",
+        "api_base": _LOCAL_OLLAMA_API_BASE,
+        "registered": False,
+    }
+
+
+def import_connection_models(connection_id: str, names: List[str]) -> List[Dict[str, Any]]:
+    """Register the models *names* of one connection in a single write.
+
+    Names already registered on that connection are skipped, as are blanks and
+    repeats. Ids follow `suggest_model_id`'s rule, counting the ones this import
+    takes. The local Ollama connection is registered on its first import, as
+    `load_local_ollama_models` does; any other connection must exist. Returns
+    the entries added.
+    """
+    clean_connection_id = str(connection_id or "").strip()
+    if clean_connection_id == _LOCAL_OLLAMA_CONNECTION_ID:
+        ensure_local_ollama_connection()
+    connection = get_connection(clean_connection_id)
+    if not connection:
+        raise ValueError(f"No connection with id {clean_connection_id}.")
+    provider = str(connection.get("provider") or "").strip()
+    if not provider:
+        raise ValueError(f"Connection {clean_connection_id} names no provider.")
+
+    configured_models = load_models()
+    configured_names = {
+        model.get("name", "")
+        for model in configured_models
+        if model.get("connection_id") == clean_connection_id
+    }
+    configured_ids = {model.get("id", "") for model in configured_models}
+    additions: List[Dict[str, Any]] = []
+    for raw_name in names or []:
+        name = str(raw_name or "").strip()
+        if not name or name in configured_names:
+            continue
+        base_id = f"{provider}/{name}"
+        model_id = base_id if base_id not in configured_ids else f"{base_id}#{clean_connection_id}"
+        if model_id in configured_ids:
+            continue
+        additions.append(normalize_model_entry({
+            "id": model_id,
+            "connection_id": clean_connection_id,
+            "provider": provider,
+            "name": name,
+        }))
+        configured_names.add(name)
+        configured_ids.add(model_id)
+
+    if additions:
+        # Same first-model rule as `add_or_update_model`: importing into an
+        # empty catalog makes the first imported model the default.
+        additions[0]["is_default"] = not configured_models
+        save_models([*configured_models, *additions])
+    return additions
+
+
 def load_local_ollama_models() -> List[Dict[str, Any]]:
     """Import unconfigured models exposed by the local Ollama API."""
     from .ollama_manager import check_ollama_status

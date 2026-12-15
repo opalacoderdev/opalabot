@@ -21,6 +21,9 @@ export function ModelCatalogProvider({ children }) {
   // profile, and the defaults of a new model (opalabot/prompt_profiles.py).
   const [promptFeatureCatalog, setPromptFeatureCatalog] = useState(null);
   const [connections, setConnections] = useState([]);
+  // The local Ollama connection, registered or not: Load Models offers it
+  // before it is saved (models_store.local_ollama_connection).
+  const [localOllamaConnection, setLocalOllamaConnection] = useState(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -44,6 +47,7 @@ export function ModelCatalogProvider({ children }) {
       const data = await res.json();
       const catalog = Array.isArray(data.connections) ? data.connections : [];
       setConnections(catalog);
+      setLocalOllamaConnection(data.local_ollama || null);
       return catalog;
     } catch (e) {
       console.error(e);
@@ -203,9 +207,9 @@ export function ModelCatalogProvider({ children }) {
     }
   }, []);
 
-  // The model ids a saved connection's provider offers, read from the provider
-  // itself (opalabot/provider_models.py). Not catalog state: the caller offers
-  // them as names to pick from and registers only the one the user saves.
+  // The model ids a connection's provider offers, read from the provider
+  // itself (opalabot/provider_models.py). Not catalog state: Load Models shows
+  // them for the user to choose which to register.
   const listProviderModels = useCallback(async (connectionId) => {
     try {
       const res = await fetch(`${PROVIDERS_ENDPOINT}/models?${new URLSearchParams({ connection_id: connectionId })}`);
@@ -217,6 +221,25 @@ export function ModelCatalogProvider({ children }) {
       return { ok: false, error: 'provider_models_failed' };
     }
   }, []);
+
+  // Registers, in one write, the models of one connection the user kept
+  // checked in Load Models; names already registered there are skipped.
+  const importProviderModels = useCallback(async (connectionId, names) => {
+    try {
+      const res = await fetch(`${PROVIDERS_ENDPOINT}/models/import`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ connection_id: connectionId, names })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { ok: false, error: data.error || 'provider_models_import_failed' };
+      await Promise.all([refresh(), refreshConnections()]);
+      return { ok: true, count: data.added_count || 0 };
+    } catch (e) {
+      console.error(e);
+      return { ok: false, error: 'provider_models_import_failed' };
+    }
+  }, [refresh, refreshConnections]);
 
   const deleteConnection = useCallback(async (connectionId) => {
     try {
@@ -238,11 +261,13 @@ export function ModelCatalogProvider({ children }) {
   const value = useMemo(
     () => ({
       models, promptFeatureCatalog, refresh, saveModel, deleteModel, setDefaultModel, loadLocalOllamaModels,
-      connections, refreshConnections, saveConnection, deleteConnection, listProviderModels,
+      connections, localOllamaConnection, refreshConnections, saveConnection, deleteConnection,
+      listProviderModels, importProviderModels,
       startOpenRouterOAuth, completeOpenRouterOAuth, cancelOpenRouterOAuth,
     }),
     [models, promptFeatureCatalog, refresh, saveModel, deleteModel, setDefaultModel, loadLocalOllamaModels,
-      connections, refreshConnections, saveConnection, deleteConnection, listProviderModels,
+      connections, localOllamaConnection, refreshConnections, saveConnection, deleteConnection,
+      listProviderModels, importProviderModels,
       startOpenRouterOAuth, completeOpenRouterOAuth, cancelOpenRouterOAuth]
   );
 

@@ -1,9 +1,10 @@
-"""The provider's own model list, behind the Add Model form's "Load models"."""
+"""The provider's own model list and its import, behind Edit Models' "Load models"."""
 import json
 from unittest.mock import AsyncMock
 
 import pytest
 
+from opalabot import models_store
 from opalabot.ide_server import AsyncHTTPServer
 from opalabot.provider_models import ProviderModelsError, list_provider_models
 
@@ -141,3 +142,94 @@ async def test_endpoint_reports_a_missing_connection_and_a_provider_failure(monk
     assert (await _get(server, {}))[0][0] == 400
     assert (await _get(server, {"connection_id": ["nope"]}))[0][0] == 404
     assert await _get(server, {"connection_id": ["x"]}) == [(502, {"error": "The provider answered HTTP 401."})]
+
+
+@pytest.mark.asyncio
+async def test_endpoint_lists_the_local_ollama_server_before_it_is_registered(monkeypatch):
+    monkeypatch.setattr("opalabot.models_store.get_connection", lambda cid: None)
+    seen = []
+    monkeypatch.setattr(
+        "opalabot.provider_models.list_provider_models",
+        lambda conn: seen.append(conn) or ["qwen3:8b"],
+    )
+    responses = await _get(AsyncHTTPServer(), {"connection_id": ["ollama-local"]})
+    assert responses == [(200, {"models": ["qwen3:8b"]})]
+    assert seen[0]["provider"] == "ollama"
+    assert seen[0]["api_base"] == "http://localhost:11434/v1"
+    assert seen[0]["registered"] is False
+
+
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    monkeypatch.setattr(models_store, "_MODELS_STORE_PATH", tmp_path / "models.json")
+    models_store.add_or_update_connection(
+        {"id": "router", "label": "OpenRouter", "provider": "openrouter", "api_key": "k", "api_base": ""}
+    )
+    return models_store
+
+
+def test_import_registers_the_checked_models_and_skips_the_registered_ones(store):
+    store.add_or_update_model({"id": "openrouter/a", "connection_id": "router", "provider": "openrouter", "name": "a"})
+    added = store.import_connection_models("router", ["a", "b", " c ", "", "b"])
+    assert [(m["id"], m["name"], m["connection_id"]) for m in added] == [
+        ("openrouter/b", "b", "router"),
+        ("openrouter/c", "c", "router"),
+    ]
+    catalog = store.load_models()
+    assert [m["id"] for m in catalog] == ["openrouter/a", "openrouter/b", "openrouter/c"]
+    # The catalog already had a default; the import does not move it.
+    assert [m["id"] for m in catalog if m["is_default"]] == ["openrouter/a"]
+    assert store.import_connection_models("router", ["a", "b"]) == []
+
+
+def test_import_into_an_empty_catalog_makes_the_first_model_the_default(store):
+    store.import_connection_models("router", ["x", "y"])
+    assert [m["id"] for m in store.load_models() if m["is_default"]] == ["openrouter/x"]
+
+
+def test_import_suffixes_an_id_another_connection_holds(store):
+    store.add_or_update_connection(
+        {"id": "router-2", "label": "OpenRouter 2", "provider": "openrouter", "api_key": "k2", "api_base": ""}
+    )
+    store.import_connection_models("router", ["m"])
+    added = store.import_connection_models("router-2", ["m"])
+    assert [m["id"] for m in added] == ["openrouter/m#router-2"]
+
+
+def test_import_refuses_an_unknown_connection(store):
+    with pytest.raises(ValueError, match="No connection with id nope"):
+        store.import_connection_models("nope", ["m"])
+
+
+def test_import_registers_the_local_ollama_connection_on_first_use(store):
+    assert store.local_ollama_connection()["registered"] is False
+    added = store.import_connection_models("ollama-local", ["qwen3:8b"])
+    assert [m["id"] for m in added] == ["ollama/qwen3:8b"]
+    assert store.get_connection("ollama-local")["api_base"] == "http://localhost:11434/v1"
+    assert store.local_ollama_connection()["registered"] is True
+
+
+async def _post_import(server, body):
+    responses = []
+
+    def mock_send_response(_writer, status_code, payload, content_type="text/plain"):
+        responses.append((status_code, json.loads(payload.decode("utf-8"))))
+
+    server.send_response = mock_send_response
+    await server.route_api(
+        "POST", "/api/settings/providers/models/import", {}, {}, json.dumps(body).encode("utf-8"), AsyncMock()
+    )
+    return responses
+
+
+@pytest.mark.asyncio
+async def test_import_endpoint_registers_and_reports_the_count(store):
+    server = AsyncHTTPServer()
+    responses = await _post_import(server, {"connection_id": "router", "names": ["p", "q"]})
+    assert responses[0][0] == 200
+    assert responses[0][1]["added_count"] == 2
+    assert [m["id"] for m in responses[0][1]["models"]] == ["openrouter/p", "openrouter/q"]
+    assert (await _post_import(server, {"connection_id": "router", "names": "p"}))[0][0] == 400
+    assert await _post_import(server, {"connection_id": "nope", "names": ["p"]}) == [
+        (400, {"error": "No connection with id nope."})
+    ]
