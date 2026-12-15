@@ -219,6 +219,28 @@ def caller_has_terminal() -> bool:
     return True if in_helper_context() else _ORCHESTRATOR_HAS_TERMINAL
 
 
+def _refuse_checkpoint_store_write(resolved: str) -> None:
+    """Fail fast when an agent tool targets the shadow checkpoint repository.
+
+    The turn checkpoints in ``<project>/.opalabot/.shadowgit`` are the user's
+    record of what agents changed; only the user commits, restores or removes
+    them (PROJECT_DESIGN 2.6). This holds for every caller, including helpers,
+    whose scratch area is the ``.opalabot`` folder that contains the repository.
+    """
+    store = os.path.realpath(os.path.join(get_project_path(), HELPER_SCRATCH_DIR, ".shadowgit"))
+    target = os.path.realpath(resolved)
+    try:
+        inside = os.path.commonpath([store, target]) == store
+    except ValueError:
+        inside = False
+    if inside:
+        raise ValueError(
+            f"Error: '{_preview(resolved)}' is inside the checkpoint repository "
+            f"('{HELPER_SCRATCH_DIR}/.shadowgit'). Agents never change the checkpoints: "
+            "they are the user's record of agent changes, reviewed and restored from the Review panel."
+        )
+
+
 def _refuse_helper_project_write(resolved: str) -> None:
     """Fail fast when a helper tries to change a project file.
 
@@ -1334,6 +1356,7 @@ def write_file(path: str, content: str) -> str:
         resolved = _resolve_path(path)
     except Exception as e:
         raise ValueError(f"Error resolving path: {e}")
+    _refuse_checkpoint_store_write(resolved)
     _refuse_helper_project_write(resolved)
 
     AGENT_PROGRESS.update("write_file", f"path={_preview(resolved)}")
@@ -1427,6 +1450,7 @@ def create_docx_file(path: str, markdown: str, title: str = "") -> str:
         _require_extension(resolved, {".docx"})
     except Exception as e:
         raise ValueError(f"Error resolving DOCX path: {e}")
+    _refuse_checkpoint_store_write(resolved)
 
     AGENT_PROGRESS.update("create_docx_file", f"path={_preview(resolved)}")
     try:
@@ -1476,6 +1500,7 @@ def create_pptx_file(path: str, slides_json: str, title: str = "") -> str:
         _require_extension(resolved, {".pptx"})
     except Exception as e:
         raise ValueError(f"Error resolving PPTX path: {e}")
+    _refuse_checkpoint_store_write(resolved)
 
     AGENT_PROGRESS.update("create_pptx_file", f"path={_preview(resolved)}")
     try:
@@ -2236,6 +2261,7 @@ def write_content_pos(path: str, content: str, pos: int) -> str:
         resolved = _resolve_path(path)
     except Exception as e:
         raise ValueError(f"Error resolving path: {e}")
+    _refuse_checkpoint_store_write(resolved)
     _refuse_helper_project_write(resolved)
 
     AGENT_PROGRESS.update("write_content_pos", f"path={_preview(resolved)} pos={pos}")
@@ -2293,6 +2319,7 @@ def replace_content_range(path: str, start_pos: int, end_pos: int, content: str)
         resolved = _resolve_path(path)
     except Exception as e:
         raise ValueError(f"Error resolving path: {e}")
+    _refuse_checkpoint_store_write(resolved)
     _refuse_helper_project_write(resolved)
 
     AGENT_PROGRESS.update(
@@ -2645,6 +2672,7 @@ def edit_file(path: str, old_string: str, new_string: str, replace_all: bool = F
         resolved = _resolve_path(path)
     except Exception as e:
         raise ValueError(f"Error resolving path: {e}")
+    _refuse_checkpoint_store_write(resolved)
     _refuse_helper_project_write(resolved)
 
     AGENT_PROGRESS.update("edit_file", f"path={_preview(resolved)}")

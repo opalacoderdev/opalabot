@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import threading
 from abc import ABC, abstractmethod
-from typing import List, Callable, NamedTuple
+from typing import NamedTuple
 
 from .subprocess_utils import utf8_text_kwargs
 
@@ -19,18 +19,6 @@ def _get_project_path() -> str:
     except Exception:
         return os.getcwd()
 
-
-def _preview(value: object, max_len: int = 60) -> str:
-    text = str(value).replace("\n", " ")
-    return text[:max_len] + "..." if len(text) > max_len else text
-
-
-def _update_agent_progress(tool_name: str, args_preview: str = "") -> None:
-    try:
-        from .tools import AGENT_PROGRESS
-        AGENT_PROGRESS.update(tool_name, args_preview)
-    except Exception:
-        pass
 
 SHADOW_GITIGNORE_PATTERNS = [
     ".env",
@@ -72,11 +60,6 @@ class VersionControlStrategy(ABC):
     @abstractmethod
     def post_run(self, success: bool, msg: str = ""):
         """Called after the agent finishes its execution."""
-        pass
-
-    @abstractmethod
-    def get_tools(self) -> List[Callable]:
-        """Return a list of git tools available to the agent."""
         pass
 
     @abstractmethod
@@ -322,7 +305,7 @@ def find_nested_git_repos(
     return sorted(found)
 
 
-# ─── Agent Git Tools ──────────────────────────────────────────────────────────
+# ─── Agent Turn Checkpoints ─────────────────────────────────────────────────────
 
 def _remove_agent_turn_checkpoints(project_path: str, start_checkpoint: str) -> bool:
     parent = _run_shadow_git(["rev-parse", f"{start_checkpoint}^"], project_path)
@@ -527,47 +510,10 @@ class AsyncAgentTurnCheckpoint:
         return bool(self.finalize_result)
 
 
-def git_status() -> str:
-    _update_agent_progress("git_status")
-    res = _run_shadow_git("status -s")
-    return res.stdout if res.stdout.strip() else "Working tree clean."
-
-def git_diff() -> str:
-    _update_agent_progress("git_diff")
-    res = _run_shadow_git("diff")
-    return res.stdout if res.stdout.strip() else "No changes."
-
-def git_commit(message: str) -> str:
-    _update_agent_progress("git_commit", _preview(message))
-    _run_shadow_git("add .")
-    res = _run_shadow_git(["commit", "-m", message])
-    if res.returncode == 0:
-        return f"Successfully committed: {message}"
-    return f"Failed to commit or nothing to commit. Output: {res.stderr or res.stdout}"
-
-
-def _agent_git_tools() -> List[Callable]:
-    from agenticblocks.core.function_block import as_tool
-    return [
-        as_tool(
-            name="git_status",
-            description="Get the status of the internal version control. Shows modified/added files.",
-        )(git_status),
-        as_tool(
-            name="git_diff",
-            description="Get the diff of the internal version control to see exact code changes.",
-        )(git_diff),
-        as_tool(
-            name="git_commit",
-            description="Commit all current changes to the internal version control. Use this to save milestones.",
-        )(git_commit),
-    ]
-
-
 # ─── Concrete Strategies ──────────────────────────────────────────────────────
 
 class AutoGitStrategy(VersionControlStrategy):
-    """Deterministic mode: Shadow Git initialized, pre/post checkpoints enforced, NO tools given to agent."""
+    """Deterministic mode: Shadow Git initialized, pre/post checkpoints enforced."""
 
     def setup(self):
         _init_shadow_git(self.project_path)
@@ -578,9 +524,6 @@ class AutoGitStrategy(VersionControlStrategy):
     def post_run(self, success: bool, msg: str = ""):
         status = "Success" if success else "Failed"
         _auto_checkpoint(f"Post-run checkpoint: {status}. {msg}", self.project_path)
-
-    def get_tools(self) -> List[Callable]:
-        return []
 
     def manual_commit(self, message: str) -> tuple[bool, str]:
         _run_shadow_git("add .", self.project_path)
@@ -623,7 +566,7 @@ class AutoGitStrategy(VersionControlStrategy):
 
 
 class HybridGitStrategy(VersionControlStrategy):
-    """Hybrid mode: Shadow Git initialized, agent has tools, orchestrator ensures safety checkpoints."""
+    """Hybrid mode: Shadow Git initialized, orchestrator ensures safety checkpoints."""
 
     def setup(self):
         _init_shadow_git(self.project_path)
@@ -634,9 +577,6 @@ class HybridGitStrategy(VersionControlStrategy):
     def post_run(self, success: bool, msg: str = ""):
         status = "Success" if success else "Failed"
         _auto_checkpoint(f"Post-run checkpoint: {status}. {msg}", self.project_path)
-
-    def get_tools(self) -> List[Callable]:
-        return _agent_git_tools()
 
     def manual_commit(self, message: str) -> tuple[bool, str]:
         _run_shadow_git("add .", self.project_path)
@@ -679,7 +619,11 @@ class HybridGitStrategy(VersionControlStrategy):
 
 
 class AgentDrivenGitStrategy(VersionControlStrategy):
-    """Agent-driven mode: Orchestrator does nothing automatically. Agent gets tools and decides when to use them."""
+    """Agent-driven mode: Shadow Git initialized, no orchestrator pre/post checkpoints.
+
+    The agent itself never gets tools over the checkpoints: they are the user's
+    record of what agents changed, and only the user commits, restores or removes them.
+    """
 
     def setup(self):
         _init_shadow_git(self.project_path)
@@ -689,9 +633,6 @@ class AgentDrivenGitStrategy(VersionControlStrategy):
 
     def post_run(self, success: bool, msg: str = ""):
         pass
-
-    def get_tools(self) -> List[Callable]:
-        return _agent_git_tools()
 
     def manual_commit(self, message: str) -> tuple[bool, str]:
         _run_shadow_git("add .", self.project_path)
@@ -744,9 +685,6 @@ class NoGitStrategy(VersionControlStrategy):
         
     def post_run(self, success: bool, msg: str = ""):
         pass
-
-    def get_tools(self) -> List[Callable]:
-        return []
 
     def manual_commit(self, message: str) -> tuple[bool, str]:
         return False, "VCS is disabled."

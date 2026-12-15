@@ -868,3 +868,95 @@ def test_edit_file_is_not_blocked_by_an_outside_change(tmp_path):
 
     _edit(tmp_path, "main.tex", "beta", "BETA")
     assert target.read_text(encoding="utf-8") == "inserted\nalpha\nBETA\n"
+
+
+# ── the checkpoint repository is the user's, never an agent's ────────────────
+
+def _shadow_project(tmp_path):
+    from opalabot.tools import set_project_context
+
+    store = tmp_path / ".opalabot" / ".shadowgit"
+    store.mkdir(parents=True)
+    (store / "HEAD").write_text("ref: refs/heads/master\n", encoding="utf-8")
+    (tmp_path / "main.tex").write_text("a\nb\n", encoding="utf-8")
+    set_project_context(SimpleNamespace(project_path=str(tmp_path), mode="auto"))
+    return store
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda t: _raw_tool(t.write_file)(".opalabot/.shadowgit/HEAD", "x"),
+        lambda t: _raw_tool(t.write_file)(".opalabot/.shadowgit/refs/heads/master", "0" * 40),
+        lambda t: _raw_tool(t.write_file)("sub/../.opalabot/.shadowgit/HEAD", "x"),
+        lambda t: _raw_tool(t.edit_file)(".opalabot/.shadowgit/HEAD", "master", "main"),
+        lambda t: _raw_tool(t.write_content_pos)(".opalabot/.shadowgit/HEAD", "x", 1),
+        lambda t: _raw_tool(t.replace_content_range)(".opalabot/.shadowgit/HEAD", 1, 1, "x"),
+    ],
+)
+def test_write_tools_refuse_the_checkpoint_repository(tmp_path, call):
+    from opalabot import tools
+
+    store = _shadow_project(tmp_path)
+
+    with pytest.raises(ValueError, match="Agents never change the checkpoints"):
+        asyncio.run(call(tools))
+
+    assert (store / "HEAD").read_text(encoding="utf-8") == "ref: refs/heads/master\n"
+    assert not (store / "refs").exists()
+
+
+def test_write_tools_refuse_the_checkpoint_repository_by_absolute_path(tmp_path):
+    from opalabot import tools
+
+    store = _shadow_project(tmp_path)
+
+    with pytest.raises(ValueError, match="Agents never change the checkpoints"):
+        asyncio.run(_raw_tool(tools.write_file)(str(store / "HEAD"), "x"))
+
+
+def test_a_helper_cannot_write_the_checkpoint_repository_from_its_scratch_area(tmp_path):
+    from opalabot import tools
+
+    store = _shadow_project(tmp_path)
+    tools.set_worker_context(True, "ollama/small-model")
+    try:
+        assert "Successfully" in asyncio.run(_raw_tool(tools.write_file)(".opalabot/notes.md", "n"))
+        with pytest.raises(ValueError, match="Agents never change the checkpoints"):
+            asyncio.run(_raw_tool(tools.write_file)(".opalabot/.shadowgit/HEAD", "x"))
+    finally:
+        tools.set_worker_context(False)
+
+    assert (store / "HEAD").read_text(encoding="utf-8") == "ref: refs/heads/master\n"
+
+
+def test_document_tools_refuse_the_checkpoint_repository(tmp_path):
+    from opalabot import tools
+
+    store = _shadow_project(tmp_path)
+
+    with pytest.raises(ValueError, match="Agents never change the checkpoints"):
+        asyncio.run(_raw_tool(tools.create_docx_file)(".opalabot/.shadowgit/x.docx", "text"))
+    with pytest.raises(ValueError, match="Agents never change the checkpoints"):
+        asyncio.run(_raw_tool(tools.create_pptx_file)(".opalabot/.shadowgit/x.pptx", "[]"))
+
+    assert sorted(p.name for p in store.iterdir()) == ["HEAD"]
+
+
+def test_a_sibling_folder_named_like_the_repository_is_not_refused(tmp_path):
+    from opalabot import tools
+
+    _shadow_project(tmp_path)
+
+    result = asyncio.run(_raw_tool(tools.write_file)(".opalabot/.shadowgit-notes/a.md", "x"))
+
+    assert "Successfully" in result
+
+
+def test_agents_get_no_tools_over_the_checkpoints():
+    from opalabot import vcs
+
+    for name in ("git_commit", "git_status", "git_diff", "_agent_git_tools"):
+        assert not hasattr(vcs, name)
+    for strategy in ("auto", "hybrid", "agent_driven", "none"):
+        assert not hasattr(vcs.get_vcs_strategy(strategy, "."), "get_tools")
