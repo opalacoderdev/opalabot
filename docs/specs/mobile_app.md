@@ -1,6 +1,6 @@
 # OpalaBot Mobile (Android) — decisions and current state
 
-Status: implemented in [`mobile/`](../../mobile/); 0.4.0 shows external coding agents' conversations read-only, 0.3.1 carries over the desktop's provider fixes (OpenCode Go among them), 0.3.0 adds OpalaBot's own web search and a faster sync with progress, 0.2.0 web search through an API and one tool set for every model (0.1.0 was the first version).
+Status: implemented in [`mobile/`](../../mobile/); 0.5.0 opens on chats of the phone's own, with Google Drive optional, and has a new look; 0.4.0 shows external coding agents' conversations read-only, 0.3.1 carries over the desktop's provider fixes (OpenCode Go among them), 0.3.0 adds OpalaBot's own web search and a faster sync with progress, 0.2.0 web search through an API and one tool set for every model (0.1.0 was the first version).
 Verified by unit tests, a browser end-to-end check and a debug/release Gradle
 build. **Not yet verified on a device against a real Google account** — see
 *Open items*.
@@ -12,23 +12,47 @@ file contract with the desktop is [chats_export.md](chats_export.md).
 
 | Question | Decision |
 | --- | --- |
-| What the app is | A standalone companion: chat about a project and read its files. No backend of its own. |
-| Where its data comes from | The project folder the desktop mirrors to Google Drive (`OpalaBot/<project>/`). |
+| What the app is | A standalone companion: chat, and continue a project's conversations and read its files. No backend of its own. |
+| What needs a Google account | Only projects. The app opens on its own chats, kept on the phone (see *Chats without a project*). |
+| Where a project's data comes from | The project folder the desktop mirrors to Google Drive (`OpalaBot/<project>/`). |
 | How its conversations reach the desktop | A per-device journal (`.opalabot/session/devices/<id>.json`), never `chats.json`. |
 | Agent | A small JavaScript loop in the app, not the desktop's MemGPT orchestrator. |
-| Tools | The same for every model, with no per-model feature choice: `list_files`, `read_file`, `search_files`, `edit_file`, `create_file`, `web_search`, `fetch_page`. Writes need approval, as on the desktop. |
+| Tools | In a project, the same for every model, with no per-model feature choice: `list_files`, `read_file`, `search_files`, `edit_file`, `create_file`, `web_search`, `fetch_page`. Writes need approval, as on the desktop. |
 | Web search | OpalaBot's own by default, no key: a metasearch of DuckDuckGo Lite, Bing and Wikipedia, and the desktop's LLM search engine on the chat's model when they find nothing. That LLM search can also be chosen on its own (*OpalaBot LLM search*, the desktop's `llm_rag` provider): no engine is asked. A search API with a key typed on the phone (Brave Search, Tavily, Ollama) can be chosen instead, or search turned off. A chosen API without its key → the tool says so; no other service is tried. |
 | What it cannot do | Compile LaTeX, run commands, checkpoints, git. The system prompt says so. |
 | Model credentials | Typed on the phone, stored encrypted with an Android Keystore key. Never uploaded, never read from the project (`.env` is not mirrored). |
 | Which model a chat uses | Chosen per chat from the model chip at the top of the chat: any model of any connection, or the desktop project's model when a connection can serve it. A new chat starts with the project's last pick; a chat keeps its own. Connections hold a list of models, typed or loaded from the provider (`/models`, Anthropic `/v1/models`). |
+| First model connection | Made from the chat or the first screen: choose a provider, paste its key, pick one of the models it lists. A key the provider refuses is reported and not saved. Sending without a model opens this and keeps the typed text. Addresses, names and more connections stay in Settings. |
+| First screen | Two tabs: *Chats* (a new chat one tap away, then the phone's chats by day, with a search from six on) and *Projects* (connect Drive, then the list). |
+| Back button | Leaves what was opened last — sheet, chat, file, folder, tab, project — and then puts the app in the background. A running turn's chat is not left. Escape does the same on a hardware keyboard. |
+| Theme | Light by default, whatever the phone uses; dark (deep violet, not black) or *same as the phone* in Settings. Chosen 2026-12-18, when the app followed the phone and its dark theme was reported as "all black". |
 | Navigation | Settings, a chat and the file viewer open over the screen they came from, which stays mounted. A project's session lives for the life of the app, and a project re-entered (or reopened after a restart) is shown from the device's cache at once while it syncs. |
 | Trying again | A question left without an answer (the turn failed, was stopped, or the app closed) is answered again in place: only the new answer is written, as the desktop's *Try again* reuses the stored question. |
 | Retrying an answered turn, editing a question | Continue in a **branch**: a new chat holding a copy of the conversation up to that point, then the turn. A journal cannot supersede a row (chats_export.md §4.2), so the answer already shared with the desktop stays; the action says so. The desktop's own *Branch from here* and *edit an earlier message* work the same way. |
 | Message options | Each message's ⋯ menu: Copy, Try again in a new chat, Edit and send (questions), Branch from here. |
 | External agents' conversations | Claude Code and Antigravity CLI sessions the desktop copied into `.opalabot/session/external/` (chats_export.md §7; off on the desktop by default) are listed with the agent's name and opened **read-only**: the user's messages, the answers and the tool lines under each answer, no input box, because the phone cannot drive a CLI on the computer. Their ⋯ menu offers Copy and *Continue from here*; the footer offers *Continue in a new chat*. Both branch into a phone chat holding a copy (tool lines folded into the text) answered by the phone's model; nothing reaches the CLI. A newer format or an unreadable file is reported, never guessed at. |
-| Tablets | At 720 px and wider, a project shows its chat list or file list beside the open chat or file; below that, screens stack as on a phone. The list is locked while a turn runs, as the full-screen chat is on a phone. Sheets become centred dialogs from 600 px, and conversations, settings and the project list keep a readable column width. Ctrl/⌘+Enter sends from a hardware keyboard. |
+| Tablets | At 720 px and wider, the first screen and a project show their list beside the open chat or file; below that, screens stack as on a phone. The list is locked while a turn runs, as the full-screen chat is on a phone. Sheets become centred dialogs from 600 px, and conversations, settings and the project list keep a readable column width. Ctrl/⌘+Enter sends from a hardware keyboard. |
 | Stack | React 18 + Vite + Capacitor 8, JavaScript like `gui_src/`, the same Markdown/KaTeX libraries and versions. |
 | Location | `mobile/` in this repository, with its own CI workflow and `mobile-v*` tags. |
+
+## Chats without a project
+
+Until 0.4.0 the app showed nothing before Google Drive was connected, and at
+each start asked Google for a token first, so a connected phone without network
+was sent back to the sign-in screen. Since 0.5.0 the app opens on its own chats.
+
+- They are kept only on the phone (`project/local.js`, key `journal:local`, in
+  the journal's format) and are never uploaded: not to Drive, not to the
+  desktop. Disconnecting Drive does not touch them.
+- Nobody else reads that journal, so unlike a project's it may lose rows: a chat
+  can be renamed and deleted. Deleting asks once, since there is no other copy.
+- The agent has `web_search` and `fetch_page` only, and is told that a task on a
+  project's files belongs in a chat opened inside that project.
+- The model is chosen as in a project; the last pick starts the next chat.
+- Not offered: moving such a chat into a project.
+
+Drive is asked for the first time when the Projects tab is shown, never at
+start-up, because the request can open Google's consent screen.
 
 ## Why a JavaScript agent and not agenticblocks
 
@@ -224,6 +248,10 @@ edits in that window still loses nothing, because its sync engine sees both
 sides changed and keeps a conflict copy. Nothing under `.opalabot/` is writable.
 
 ## Open items
+
+0. **0.5.0 has not run on a device**: the Back button, the status bar colours and
+   `OpalaNative.setNightMode` are native and outside the browser check, which
+   drives Back through Escape.
 
 1. **Verify on a device**: register the Android OAuth client in the desktop's
    Cloud project (debug SHA-1 for development, release SHA-1 for releases) and

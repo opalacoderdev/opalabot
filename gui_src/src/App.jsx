@@ -46,6 +46,7 @@ import { createIdeCommandRunner, sameProjectPath } from './utils/ideCommands.js'
 // Hooks
 import { useResizing } from './hooks/useResizing';
 import { useModelCatalog } from './contexts/ModelCatalogProvider.jsx';
+import { ollamaProblemMessages } from './utils/ollamaProblems.js';
 
 // Layout components
 import ActivityBar from './components/ActivityBar';
@@ -1372,6 +1373,8 @@ export default function App() {
           }
         }
         setShowAddModelModal(false);
+        const warnings = ollamaProblemMessages(result.ollamaProblems, t);
+        if (warnings.length) showAlert(warnings.join('\n\n'));
       }
       return result;
     } catch (e) {

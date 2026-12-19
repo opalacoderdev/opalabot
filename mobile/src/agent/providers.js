@@ -11,18 +11,20 @@
 import { streamAnthropicChat } from './anthropic.js';
 import { streamOpenAiChat } from './openai.js';
 
+// `label` is the name shown (empty: the UI's own wording); `keyUrl` is where
+// the provider hands out API keys.
 export const PROVIDER_PRESETS = {
-  openai: { protocol: 'openai', baseUrl: 'https://api.openai.com/v1', needsKey: true },
-  anthropic: { protocol: 'anthropic', baseUrl: 'https://api.anthropic.com', needsKey: true },
-  gemini: { protocol: 'openai', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', needsKey: true },
-  openrouter: { protocol: 'openai', baseUrl: 'https://openrouter.ai/api/v1', needsKey: true },
-  ollama: { protocol: 'openai', baseUrl: 'https://ollama.com/v1', needsKey: false },
-  deepseek: { protocol: 'openai', baseUrl: 'https://api.deepseek.com/v1', needsKey: true },
-  groq: { protocol: 'openai', baseUrl: 'https://api.groq.com/openai/v1', needsKey: true },
-  mistral: { protocol: 'openai', baseUrl: 'https://api.mistral.ai/v1', needsKey: true },
-  xai: { protocol: 'openai', baseUrl: 'https://api.x.ai/v1', needsKey: true },
-  opencode: { protocol: 'openai', baseUrl: 'https://opencode.ai/zen/go/v1', needsKey: true },
-  custom: { protocol: 'openai', baseUrl: '', needsKey: false },
+  openai: { label: 'OpenAI', keyUrl: 'https://platform.openai.com/api-keys', protocol: 'openai', baseUrl: 'https://api.openai.com/v1', needsKey: true },
+  anthropic: { label: 'Anthropic', keyUrl: 'https://console.anthropic.com/settings/keys', protocol: 'anthropic', baseUrl: 'https://api.anthropic.com', needsKey: true },
+  gemini: { label: 'Google Gemini', keyUrl: 'https://aistudio.google.com/apikey', protocol: 'openai', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', needsKey: true },
+  openrouter: { label: 'OpenRouter', keyUrl: 'https://openrouter.ai/settings/keys', protocol: 'openai', baseUrl: 'https://openrouter.ai/api/v1', needsKey: true },
+  ollama: { label: 'Ollama', keyUrl: 'https://ollama.com/settings/keys', protocol: 'openai', baseUrl: 'https://ollama.com/v1', needsKey: false },
+  deepseek: { label: 'DeepSeek', keyUrl: 'https://platform.deepseek.com/api_keys', protocol: 'openai', baseUrl: 'https://api.deepseek.com/v1', needsKey: true },
+  groq: { label: 'Groq', keyUrl: 'https://console.groq.com/keys', protocol: 'openai', baseUrl: 'https://api.groq.com/openai/v1', needsKey: true },
+  mistral: { label: 'Mistral', keyUrl: 'https://console.mistral.ai/api-keys', protocol: 'openai', baseUrl: 'https://api.mistral.ai/v1', needsKey: true },
+  xai: { label: 'xAI', keyUrl: 'https://console.x.ai', protocol: 'openai', baseUrl: 'https://api.x.ai/v1', needsKey: true },
+  opencode: { label: 'OpenCode', keyUrl: 'https://opencode.ai/auth', protocol: 'openai', baseUrl: 'https://opencode.ai/zen/go/v1', needsKey: true },
+  custom: { label: '', keyUrl: '', protocol: 'openai', baseUrl: '', needsKey: false },
 };
 
 // litellm prefixes that are spellings of a provider above.

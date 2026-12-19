@@ -8,6 +8,8 @@
  *   model providers' API keys.
  * - Streaming HTTP for model providers. A web view's `fetch` is bound by CORS,
  *   and not every provider allows browser origins; native HTTP is not.
+ * - The window's light or dark mode, which native pieces such as the list a
+ *   <select> opens follow.
  */
 
 import { Capacitor, registerPlugin } from '@capacitor/core';

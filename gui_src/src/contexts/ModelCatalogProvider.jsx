@@ -60,6 +60,8 @@ export function ModelCatalogProvider({ children }) {
 
   // Registers or updates a catalog entry. Returns the backend outcome so callers
   // can surface a failure instead of silently pretending the model was saved.
+  // `ollamaProblems`, here and in the imports below, lists the registered models
+  // Ollama would refuse (utils/ollamaProblems.js words them).
   const saveModel = useCallback(async (modelData) => {
     try {
       const res = await fetch(MODELS_ENDPOINT, {
@@ -70,7 +72,7 @@ export function ModelCatalogProvider({ children }) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) return { ok: false, error: data.error || 'model_save_failed' };
       await refresh();
-      return { ok: true };
+      return { ok: true, ollamaProblems: data.ollama_problems || [] };
     } catch (e) {
       console.error(e);
       return { ok: false, error: 'model_save_failed' };
@@ -119,7 +121,7 @@ export function ModelCatalogProvider({ children }) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) return { status: data.error || 'local_ollama_load_failed' };
       await Promise.all([refresh(), refreshConnections()]);
-      return { status: 'loaded', count: data.added_count || 0 };
+      return { status: 'loaded', count: data.added_count || 0, ollamaProblems: data.ollama_problems || [] };
     } catch {
       return { status: 'local_ollama_load_failed' };
     }
@@ -234,7 +236,7 @@ export function ModelCatalogProvider({ children }) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) return { ok: false, error: data.error || 'provider_models_import_failed' };
       await Promise.all([refresh(), refreshConnections()]);
-      return { ok: true, count: data.added_count || 0 };
+      return { ok: true, count: data.added_count || 0, ollamaProblems: data.ollama_problems || [] };
     } catch (e) {
       console.error(e);
       return { ok: false, error: 'provider_models_import_failed' };

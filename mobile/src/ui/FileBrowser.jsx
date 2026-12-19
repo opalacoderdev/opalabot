@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, FileText, Folder } from 'lucide-react';
 import FileViewer from './FileViewer.jsx';
+import { useBack } from './back.js';
 
 /**
  * Folders and files of the project, one level at a time. `version` changes
@@ -9,12 +10,15 @@ import FileViewer from './FileViewer.jsx';
  *
  * The open file is the caller's (`openPath`, `onOpenFile`), so it survives a
  * change of layout. With `viewerElsewhere` the caller shows it beside the list
- * and the list marks it; otherwise the viewer takes the list's place.
+ * and the list marks it; otherwise the viewer takes the list's place. `active`
+ * says the list is on screen, where Back leaves the open folder.
  */
-export default function FileBrowser({ workspace, version, onAsk, openPath, onOpenFile, viewerElsewhere = false, header = null }) {
+export default function FileBrowser({ workspace, active, version, onAsk, openPath, onOpenFile, viewerElsewhere = false, header = null }) {
   const { t } = useTranslation();
   const [paths, setPaths] = useState(null);
   const [dir, setDir] = useState('');
+  const leaveFolder = () => setDir(dir.includes('/') ? dir.slice(0, dir.lastIndexOf('/')) : '');
+  useBack(active && Boolean(dir) && (viewerElsewhere || !openPath), leaveFolder);
 
   useEffect(() => {
     let cancelled = false;
@@ -48,7 +52,7 @@ export default function FileBrowser({ workspace, version, onAsk, openPath, onOpe
     <>
       {!dir && header}
       {dir && (
-        <button type="button" className="row crumb" onClick={() => setDir(dir.includes('/') ? dir.slice(0, dir.lastIndexOf('/')) : '')}>
+        <button type="button" className="row crumb" onClick={leaveFolder}>
           <ArrowLeft size={18} className="row-icon" /><span className="row-title">{dir}</span>
         </button>
       )}
@@ -57,7 +61,7 @@ export default function FileBrowser({ workspace, version, onAsk, openPath, onOpe
         {entries.folders.map((name) => (
           <li key={`d:${name}`}>
             <button type="button" className="row" onClick={() => setDir(dir ? `${dir}/${name}` : name)}>
-              <Folder size={20} className="row-icon" /><span className="row-title">{name}</span>
+              <Folder size={20} className="row-icon folder-icon" /><span className="row-title">{name}</span>
             </button>
           </li>
         ))}

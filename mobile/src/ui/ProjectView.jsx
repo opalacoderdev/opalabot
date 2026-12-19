@@ -2,12 +2,13 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Network } from '@capacitor/network';
-import { ArrowLeft, CloudOff, Files, MessageSquare, PanelRight, RefreshCw, Settings as SettingsIcon } from 'lucide-react';
+import { ArrowLeft, CloudOff, Files, MessageCircle, PanelRight, RefreshCw, Settings as SettingsIcon } from 'lucide-react';
 import ChatList from './ChatList.jsx';
 import ChatView from './ChatView.jsx';
 import FileBrowser from './FileBrowser.jsx';
 import FileViewer from './FileViewer.jsx';
 import OfflineCard from './OfflineCard.jsx';
+import { useBack } from './back.js';
 import { TWO_PANE_QUERY, useMediaQuery } from './layout.js';
 
 const POLL_MS = 60 * 1000;
@@ -161,6 +162,14 @@ export default function ProjectView({ services, settings, project, session, onBa
   const openChat = useCallback((id) => { setOpenChatId(id); setDetail('chat'); }, []);
   const chooseFile = useCallback((path) => { setOpenFile(path); if (path) setDetail('file'); }, []);
 
+  const closeChat = useCallback(() => { setOpenChatId(null); sync(); }, [sync]);
+
+  // The turn's chat cannot be left while it runs, by any way out.
+  useBack(true, () => { if (!busyTurn.current) onBack(); });
+  useBack(tab === 'files', () => setTab('chats'));
+  useBack(Boolean(openFile) && (wide || tab === 'files'), () => { if (!busyTurn.current) setOpenFile(null); });
+  useBack(Boolean(openChatId), () => { if (!busyTurn.current) closeChat(); });
+
   const chat = openChatId && openChatId !== '__new__'
     ? conversation?.chats.find((candidate) => candidate.id === openChatId) || null
     : null;
@@ -179,7 +188,7 @@ export default function ProjectView({ services, settings, project, session, onBa
       chat={chat}
       initialDraft={draft}
       onDraftUsed={() => setDraft('')}
-      onBack={() => { setOpenChatId(null); sync(); }}
+      onBack={closeChat}
       onChatCreated={(created) => setOpenChatId(created.id)}
       onChanged={refreshConversation}
       onBusy={(value) => { busyTurn.current = value; setBusy(value); }}
@@ -226,6 +235,7 @@ export default function ProjectView({ services, settings, project, session, onBa
       <main className="scroll" hidden={tab !== 'files'}>
         <FileBrowser
           workspace={session.workspace}
+          active={tab === 'files'}
           version={conversation}
           onAsk={askAboutFile}
           openPath={openFile}
@@ -236,36 +246,31 @@ export default function ProjectView({ services, settings, project, session, onBa
       </main>
       <nav className="tabs">
         <button type="button" className={tab === 'chats' ? 'active' : ''} onClick={() => setTab('chats')}>
-          <MessageSquare size={20} /><span>{t('project.chats')}</span>
+          <span className="tab-icon"><MessageCircle size={22} /></span><span>{t('project.chats')}</span>
         </button>
         <button type="button" className={tab === 'files' ? 'active' : ''} onClick={() => setTab('files')}>
-          <Files size={20} /><span>{t('project.files')}</span>
+          <span className="tab-icon"><Files size={22} /></span><span>{t('project.files')}</span>
         </button>
       </nav>
     </div>
   );
 
-  if (!wide) {
-    return (
-      <>
-        {listPane}
-        {chatView}
-      </>
-    );
-  }
-
-  const showFile = openFile && (detail === 'file' || !openChatId);
+  // One tree for both layouts: turning the phone must not rebuild the chat,
+  // which would lose what is being typed and the turn being shown.
+  const showFile = wide && openFile && (detail === 'file' || !openChatId);
   return (
-    <div className="split">
+    <div className={wide ? 'split' : 'layer'}>
       {listPane}
-      <section className="pane-detail">
-        {showFile ? (
+      <section className={wide ? 'pane-detail' : 'layer'} hidden={!wide && !openChatId}>
+        {showFile && (
           <div className="screen">
             <main className="scroll">
               <FileViewer workspace={session.workspace} path={openFile} onClose={() => setOpenFile(null)} onAsk={askAboutFile} />
             </main>
           </div>
-        ) : chatView || (
+        )}
+        {!showFile && chatView}
+        {!showFile && !chatView && (
           <div className="screen center pane-empty">
             <PanelRight size={40} className="muted" />
             <p className="muted">{t('project.pickDetail')}</p>

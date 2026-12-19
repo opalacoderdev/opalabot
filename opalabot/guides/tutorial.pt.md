@@ -408,6 +408,16 @@ Ao cadastrar um modelo no catálogo você pode declarar capacidades:
   visível e é útil para você. Para um modelo `ollama/` com thinking ativado, o OpalaBot
   passa a usar `ollama_chat/` internamente para que o raciocínio possa ser transmitido
   nativamente.
+- **Suporte a ferramentas** — não é uma configuração: pertence ao modelo do jeito que está
+  instalado. O agente age por meio de ferramentas, e o Ollama recusa as requisições dele com
+  `does not support tools` quando não encontra esse suporte no modelo. O OpalaBot pergunta
+  ao Ollama quando você cadastra um modelo e avisa. Para conferir por conta própria, rode
+  `ollama show <modelo>`: `tools` deve aparecer em *Capabilities*. Um modelo sem isso ainda
+  serve para conversar, com todos os itens em **Funcionalidades…** desmarcados e fora do modo
+  de plano. Se `ollama show` der erro, esse Ollama não consegue ler o arquivo do modelo
+  (alguns modelos muito quantizados exigem um llama.cpp modificado) e ele não vai rodar ali de
+  jeito nenhum: sirva-o com o programa que a página dele pede e cadastre esse servidor como
+  conexão compatível com OpenAI.
 - **`requires_single_system_message`** — alguns templates de chat rejeitam uma
   requisição com mais de uma mensagem `system`, com o erro `system message must be at
   the beginning`. Isso depende do modelo, não do servidor: acontece tanto com modelos

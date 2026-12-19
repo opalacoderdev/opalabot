@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X, Search, Plus, Trash2, Edit2, Download, Star, AlertTriangle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useModelCatalog } from '../../contexts/ModelCatalogProvider';
+import { ollamaProblemMessages } from '../../utils/ollamaProblems';
 import {
   contextBelowProfileMinimum,
   normalizePromptFeatures,
@@ -76,9 +77,15 @@ export default function EditModelsModal({
 
           {importResult && (
             <div role="status" style={{ padding: '8px', border: '1px solid var(--vscode-widget-border)', background: 'var(--vscode-input-background)', color: 'var(--vscode-descriptionForeground)', fontSize: '12px' }}>
-              {t('editModelsModal.modelsImported', importResult)}
+              {t('editModelsModal.modelsImported', { count: importResult.count, label: importResult.label })}
             </div>
           )}
+
+          {ollamaProblemMessages(importResult?.ollamaProblems, t).map(message => (
+            <div key={message} role="alert" style={{ padding: '8px', border: '1px solid var(--vscode-widget-border)', background: 'var(--vscode-input-background)', color: 'var(--vscode-editorWarning-foreground)', fontSize: '12px' }}>
+              {message}
+            </div>
+          ))}
 
           <div style={{ overflow: 'auto', flex: 1, border: '1px solid var(--vscode-widget-border)', borderRadius: '4px' }}>
             {filteredModels.length === 0 ? (

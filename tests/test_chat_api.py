@@ -178,7 +178,7 @@ async def test_load_local_ollama_models_endpoint_returns_added_models(monkeypatc
     )
 
     assert responses == [
-        (200, {"models": added_models, "added_count": 1}, "application/json")
+        (200, {"models": added_models, "added_count": 1, "ollama_problems": []}, "application/json")
     ]
 
 

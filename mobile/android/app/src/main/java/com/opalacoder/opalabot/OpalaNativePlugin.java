@@ -17,6 +17,7 @@ import android.util.Log;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.IntentSenderRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.app.AppCompatDelegate;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -66,6 +67,7 @@ import javax.crypto.spec.GCMParameterSpec;
  *                signing certificate, so no client id is compiled in.
  * secure*        Values encrypted with an AES-GCM key that never leaves the
  *                Android Keystore; ciphertext in private SharedPreferences.
+ * setNightMode   Light, dark or the system's, for the native pieces around the page.
  * streamRequest  HTTP whose response body is delivered as it arrives, for the
  *                model providers: a web view's fetch is bound by CORS.
  */
@@ -114,6 +116,32 @@ public class OpalaNativePlugin extends Plugin {
 
     private AuthorizationClient authorizationClient() {
         return Identity.getAuthorizationClient(getActivity());
+    }
+
+    // ── Appearance ──────────────────────────────────────────────────────────
+
+    /** `mode`: "light", "dark" or "system". The activity handles uiMode itself, so the page is not reloaded. */
+    @PluginMethod
+    public void setNightMode(PluginCall call) {
+        final int mode;
+        switch (call.getString("mode", "")) {
+            case "light":
+                mode = AppCompatDelegate.MODE_NIGHT_NO;
+                break;
+            case "dark":
+                mode = AppCompatDelegate.MODE_NIGHT_YES;
+                break;
+            case "system":
+                mode = AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM;
+                break;
+            default:
+                call.reject("mode must be light, dark or system.");
+                return;
+        }
+        getActivity().runOnUiThread(() -> {
+            AppCompatDelegate.setDefaultNightMode(mode);
+            call.resolve();
+        });
     }
 
     // ── Google authorization ────────────────────────────────────────────────

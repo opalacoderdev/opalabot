@@ -1,18 +1,24 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, Download, Plus, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Download, Moon, Plus, Smartphone, Sun, Trash2, X } from 'lucide-react';
 import { PROVIDER_PRESETS, listProviderModels } from '../agent/providers.js';
 import { WEB_SEARCH_PROVIDERS } from '../agent/web.js';
 import { WEB_SEARCH_OFF, getApiKey, getSearchKey, setApiKey, setSearchKey, webSearchProvider } from '../project/settings.js';
 import { newId } from '../project/keys.js';
+import DriveConnect from './DriveConnect.jsx';
+import { useBack } from './back.js';
+import { DEFAULT_THEME, THEMES } from './theme.js';
 
-export default function Settings({ services, settings, onChange, onClose, onSignOut }) {
+const THEME_ICONS = { light: Sun, dark: Moon, system: Smartphone };
+
+export default function Settings({ services, settings, connected, onChange, onClose, onConnected, onDisconnect }) {
   const { t } = useTranslation();
   const [email, setEmail] = useState(services.auth.email);
+  useBack(true, onClose);
 
   useEffect(() => {
-    if (!email) services.drive.aboutUser().then((user) => setEmail(user.emailAddress || '')).catch(() => {});
-  }, [services, email]);
+    if (connected && !email) services.drive.aboutUser().then((user) => setEmail(user.emailAddress || '')).catch(() => {});
+  }, [services, connected, email]);
 
   const updateConnection = (id, patch) => onChange({
     ...settings,
@@ -49,6 +55,28 @@ export default function Settings({ services, settings, onChange, onClose, onSign
           <button type="button" className="wide" onClick={addConnection}><Plus size={18} /> {t('settings.addConnection')}</button>
         </section>
 
+        <section>
+          <h2>{t('settings.theme')}</h2>
+          <div className="segmented" role="radiogroup" aria-label={t('settings.theme')}>
+            {THEMES.map((theme) => {
+              const Icon = THEME_ICONS[theme];
+              const chosen = (settings.theme || DEFAULT_THEME) === theme;
+              return (
+                <button
+                  key={theme}
+                  type="button"
+                  role="radio"
+                  aria-checked={chosen}
+                  className={chosen ? 'active' : ''}
+                  onClick={() => onChange({ ...settings, theme })}
+                >
+                  <Icon size={18} /> {t(`settings.themes.${theme}`)}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
         <WebSearchSection services={services} settings={settings} onChange={onChange} />
 
         <section>
@@ -71,8 +99,13 @@ export default function Settings({ services, settings, onChange, onClose, onSign
 
         <section>
           <h2>{t('settings.account')}</h2>
-          {email && <p>{email}</p>}
-          <button type="button" className="danger wide" onClick={onSignOut}>{t('settings.signOut')}</button>
+          {connected ? (
+            <>
+              {email && <p>{email}</p>}
+              <button type="button" className="danger wide" onClick={async () => { await onDisconnect(); setEmail(''); }}>{t('settings.signOut')}</button>
+              <p className="muted small">{t('settings.signOutHint')}</p>
+            </>
+          ) : <DriveConnect services={services} onConnected={onConnected} />}
         </section>
       </main>
     </div>
@@ -177,14 +210,14 @@ function ConnectionCard({ services, connection, onChange, onRemove }) {
         <label className="field grow">
           <span>{t('settings.provider')}</span>
           <select value={connection.provider} onChange={(event) => onChange({ provider: event.target.value })}>
-            {Object.keys(PROVIDER_PRESETS).map((name) => <option key={name} value={name}>{name}</option>)}
+            {Object.entries(PROVIDER_PRESETS).map(([name, entry]) => <option key={name} value={name}>{entry.label || t('settings.customProvider')}</option>)}
           </select>
         </label>
         <button type="button" className="icon" onClick={onRemove} aria-label={t('app.delete')}><Trash2 size={18} /></button>
       </div>
       <label className="field">
         <span>{t('settings.name')}</span>
-        <input value={connection.name || ''} onChange={(event) => onChange({ name: event.target.value })} placeholder={connection.provider} />
+        <input value={connection.name || ''} onChange={(event) => onChange({ name: event.target.value })} placeholder={preset.label || t('settings.customProvider')} />
       </label>
       <label className="field">
         <span>{t('settings.apiKey')}</span>

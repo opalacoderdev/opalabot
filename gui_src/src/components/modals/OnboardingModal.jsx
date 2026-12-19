@@ -5,6 +5,7 @@ import ModelForm from './ModelForm';
 import OpenRouterOAuthButton from './OpenRouterOAuthButton';
 import ModelSelect from '../ModelSelect';
 import { useModelCatalog } from '../../contexts/ModelCatalogProvider.jsx';
+import { ollamaProblemMessages } from '../../utils/ollamaProblems.js';
 
 const PILOT_PROJECT_PATH = '~/OpalaBotPilot';
 
@@ -21,6 +22,8 @@ export default function OnboardingModal({ onClose, onComplete }) {
   const { models: catalogModels, saveModel, loadLocalOllamaModels, connections: catalogConnections, saveConnection } = useModelCatalog();
   const [pilotModel, setPilotModel] = useState('');
   const [savedModelId, setSavedModelId] = useState('');
+  // Models registered here that Ollama would refuse.
+  const [ollamaProblems, setOllamaProblems] = useState([]);
   const [registerError, setRegisterError] = useState('');
   const [isDiscovering, setIsDiscovering] = useState(false);
   const [discoveryResult, setDiscoveryResult] = useState(null);
@@ -95,6 +98,7 @@ export default function OnboardingModal({ onClose, onComplete }) {
   const handleRegisterModel = async (modelData, { reset } = {}) => {
     setSavedModelId('');
     setRegisterError('');
+    setOllamaProblems([]);
     const result = await saveModel(modelData);
     if (!result.ok) {
       // A rejected registration must be visible: silently swallowing it left the
@@ -107,6 +111,7 @@ export default function OnboardingModal({ onClose, onComplete }) {
     // but it stays changeable in the selector below.
     setPilotModel(modelData.id);
     setSavedModelId(modelData.id);
+    setOllamaProblems(result.ollamaProblems);
   };
 
   const handleOAuthConnected = (result) => {
@@ -135,7 +140,9 @@ export default function OnboardingModal({ onClose, onComplete }) {
     setDiscoveryResult(null);
     setSavedModelId('');
     try {
-      setDiscoveryResult(await loadLocalOllamaModels());
+      const result = await loadLocalOllamaModels();
+      setDiscoveryResult(result);
+      setOllamaProblems(result.ollamaProblems || []);
     } finally {
       setIsDiscovering(false);
     }
@@ -361,6 +368,12 @@ export default function OnboardingModal({ onClose, onComplete }) {
                 {t('onboarding.modelRegistered', { id: savedModelId })}
               </div>
             )}
+
+            {ollamaProblemMessages(ollamaProblems, t).map(message => (
+              <div key={message} role="alert" style={{ padding: '8px', marginBottom: '16px', border: '1px solid var(--vscode-widget-border)', background: 'var(--vscode-input-background)', color: 'var(--vscode-editorWarning-foreground)', fontSize: '12px' }}>
+                {message}
+              </div>
+            ))}
 
             <div className="flex flex-col" style={{ gap: '4px', marginBottom: '24px' }}>
               <label style={{ fontSize: '12px', color: 'var(--vscode-text-fg)' }}>{t('onboarding.pilotModelLabel')}</label>

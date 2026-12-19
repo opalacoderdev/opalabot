@@ -1,18 +1,23 @@
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, Plus, Settings as SettingsIcon } from 'lucide-react';
-import { resolveModel } from '../agent/providers.js';
+import { Check, Settings as SettingsIcon } from 'lucide-react';
+import { PROVIDER_PRESETS, resolveModel } from '../agent/providers.js';
+import ProviderSetup from './ProviderSetup.jsx';
+import { useBack } from './back.js';
 
 export function connectionLabel(connection) {
-  return connection?.name || connection?.provider || '';
+  return connection?.name || PROVIDER_PRESETS[connection?.provider]?.label || connection?.provider || '';
 }
 
 /**
  * Pick the model a chat runs on: any model of any configured connection, or
- * the model the desktop project names when a connection can serve it.
+ * the model the desktop project names when a connection can serve it. With no
+ * connection yet, the first one is made here (ProviderSetup.jsx).
  */
-export default function ModelPicker({ connections, desktopModelId, current, onPick, onClose, onOpenSettings }) {
+export default function ModelPicker({ services, settings, onSettingsChange, desktopModelId = '', current, onPick, onClose, onOpenSettings }) {
   const { t } = useTranslation();
+  const { connections } = settings;
+  useBack(true, onClose);
   const [query, setQuery] = useState('');
   const desktop = desktopModelId ? resolveModel(desktopModelId, connections) : null;
   const total = connections.reduce((sum, connection) => sum + (connection.models || []).length, 0);
@@ -28,12 +33,9 @@ export default function ModelPicker({ connections, desktopModelId, current, onPi
   return (
     <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-label={t('picker.title')} onClick={onClose}>
       <div className="sheet picker" onClick={(event) => event.stopPropagation()}>
-        <h2>{t('picker.title')}</h2>
+        <h2>{connections.length ? t('picker.title') : t('setup.title')}</h2>
         {connections.length === 0 ? (
-          <>
-            <p className="muted">{t('picker.empty')}</p>
-            <button type="button" className="primary wide" onClick={onOpenSettings}><Plus size={18} /> {t('picker.addConnection')}</button>
-          </>
+          <ProviderSetup services={services} settings={settings} onSettingsChange={onSettingsChange} onOpenSettings={onOpenSettings} />
         ) : (
           <>
             {desktop?.ok && (

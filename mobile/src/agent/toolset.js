@@ -10,6 +10,8 @@
  *   write  edit_file, create_file                    (each change approved)
  *   web    web_search, fetch_page                    (OpalaBot's search, or an API chosen in Settings)
  *
+ * A chat that belongs to no project has no workspace, and so only the web.
+ *
  * No commands, no LaTeX compilation, no checkpoints, no git: those need the
  * desktop, and the prompt says so.
  */
@@ -18,5 +20,5 @@ import { createTools } from './tools.js';
 import { createWebTools } from './web.js';
 
 export function createAgentTools({ workspace, transport, getSearch, complete, language }) {
-  return [...createTools(workspace), ...createWebTools({ transport, getSearch, complete, language })];
+  return [...(workspace ? createTools(workspace) : []), ...createWebTools({ transport, getSearch, complete, language })];
 }

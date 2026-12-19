@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "opalabot"
-version = "0.2.57"
+version = "0.3.0"
 description = "OpalaBot: a free, open-source AI bot for the desktop and the terminal - files, code, shell, web, documents and background monitors"
 readme = "README.md"
 requires-python = ">=3.11"

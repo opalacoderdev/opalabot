@@ -34,6 +34,7 @@ from .cli_catalog import (
     ArgumentError,
     _describe_num_ctx,
     _discover_saved_model_window,
+    _ollama_problem_warning,
     closest_model_id,
     parse_pairs,
 )
@@ -444,7 +445,8 @@ def build_catalog_tools() -> tuple[list, list]:
         add_or_update_model(payload)
         await _discover_saved_model_window(payload["id"])
         saved = get_model(payload["id"]) or payload
-        return f"Model '{payload['id']}' registered.\n{_model_line(saved)}"
+        warning = await _ollama_problem_warning(payload["id"])
+        return f"Model '{payload['id']}' registered.\n{_model_line(saved)}" + (f"\nWarning: {warning}" if warning else "")
 
     @opalabot_tool(
         name="update_catalog_model",
@@ -483,7 +485,8 @@ def build_catalog_tools() -> tuple[list, list]:
         new_id = payload.get("id") or model_id
         await _discover_saved_model_window(new_id)
         saved = get_model(new_id) or payload
-        return f"Model '{new_id}' updated.\n{_model_line(saved)}"
+        warning = await _ollama_problem_warning(new_id)
+        return f"Model '{new_id}' updated.\n{_model_line(saved)}" + (f"\nWarning: {warning}" if warning else "")
 
     @opalabot_tool(
         name="remove_catalog_model",

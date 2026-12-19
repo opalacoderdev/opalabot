@@ -132,7 +132,7 @@ export default function LoadModelsModal({ onClose, onImported }) {
       return;
     }
     const label = connectionOptions.find(option => option.id === connectionId)?.label || connectionId;
-    onImported?.({ count: result.count, label });
+    onImported?.({ count: result.count, label, ollamaProblems: result.ollamaProblems });
     onClose();
   };
 

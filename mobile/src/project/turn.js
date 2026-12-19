@@ -34,7 +34,7 @@ export function chatNameFrom(text) {
 
 /**
  * @param {object} options
- * @param {object} options.session      project session (session.js)
+ * @param {object} options.session      project session (session.js), or the phone's own (local.js)
  * @param {object|null} options.chat    the conversation's chat, or null for a new chat
  * @param {string} [options.text]       the new message; ignored when retrying
  * @param {boolean} [options.retry]     answer the chat's last message, a stored
@@ -60,6 +60,7 @@ export async function runChatTurn({
   const conversation = await session.conversation();
   const prompt = buildSystemPrompt({
     projectName: session.projectName,
+    hasProject: Boolean(session.workspace),
     settings: conversation.settings,
     chat: target,
     today,

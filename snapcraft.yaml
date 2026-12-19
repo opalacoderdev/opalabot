@@ -1,6 +1,6 @@
 name: opalabot
 title: OpalaBot
-version: "0.2.57"
+version: "0.3.0"
 summary: Free, open-source AI bot for your desktop and terminal
 description: |
   OpalaBot is a complete, free AI bot that works inside your projects: it reads and

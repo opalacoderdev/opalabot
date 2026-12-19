@@ -395,6 +395,15 @@ When you register a model in the catalog you can declare capabilities:
   loop blocks a tool call; the orchestrator's reasoning is visible and useful to you.
   For an `ollama/` model with thinking enabled, OpalaBot switches to `ollama_chat/`
   internally so reasoning can stream natively.
+- **Tool support** — not a setting: it belongs to the model as installed. The agent acts
+  through tools, and Ollama refuses its requests with `does not support tools` when it finds
+  no tool support in the model. OpalaBot asks Ollama when you register a model and warns you.
+  To check one yourself, run `ollama show <model>`: `tools` must appear under *Capabilities*.
+  A model without it can still be used to talk, with every item in **Features…** cleared and
+  outside plan mode. If `ollama show` fails with an error, that Ollama cannot read the model
+  file (some heavily quantized models need a modified llama.cpp) and the model will not run
+  there at all: serve it with the program its page asks for and register that server as an
+  OpenAI-compatible connection.
 - **`requires_single_system_message`** — some chat templates reject a request with more
   than one `system` message, with the error `system message must be at the beginning`.
   It depends on the model, not on the server: it shows up both on Ollama-served models

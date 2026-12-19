@@ -29,7 +29,22 @@ export function coreMemoryOf(settings, chat) {
   return String((shared ? settings?.core_memory : chat?.core_memory) || '').trim();
 }
 
-export function buildSystemPrompt({ projectName, settings = {}, chat, today, language }) {
+/** A chat of the phone that belongs to no project (project/local.js): no files, no desktop. */
+function buildLocalPrompt({ today, language }) {
+  const parts = [
+    'You are the OpalaBot assistant, running in the OpalaBot mobile app.',
+    'This conversation is kept only on the phone and belongs to no project, so there are no files to read or write here. When a task needs the files of a project, say that it is done in a chat opened inside that project, in the Projects tab.',
+    'You can search the web with web_search and read a page with fetch_page. Search when the answer depends on current facts, and cite each source you use as a Markdown link [title](url).',
+    'You cannot compile LaTeX or run commands here; say so when a task needs the desktop.',
+    'Write mathematics in LaTeX with $…$ or $$…$$.',
+    `Today is ${today}.`,
+  ];
+  if (language) parts.push(`Answer in the user's language (${language}) unless asked otherwise.`);
+  return parts.join('\n\n');
+}
+
+export function buildSystemPrompt({ projectName, settings = {}, chat, today, language, hasProject = true }) {
+  if (!hasProject) return buildLocalPrompt({ today, language });
   const parts = [
     'You are the OpalaBot assistant, running in the OpalaBot mobile app.',
     'OpalaBot is an AI-assisted LaTeX and document editor. This conversation is shared with the desktop app through Google Drive, so the user may continue it on a computer.',

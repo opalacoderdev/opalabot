@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, ChevronDown, Copy, GitBranch, MoreHorizontal, Pencil, RotateCcw, Send, Square, TerminalSquare, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ChevronDown, Copy, GitBranch, MoreHorizontal, Pencil, RotateCcw, Send, Square, TerminalSquare, X } from 'lucide-react';
 import Markdown from './Markdown.jsx';
 import ApprovalSheet from './ApprovalSheet.jsx';
 import ModelPicker, { connectionLabel } from './ModelPicker.jsx';
 import { SyncStatus } from './ProjectView.jsx';
+import { useBack } from './back.js';
 import { copyText } from './clipboard.js';
 import { createCompletion, portableParams, resolveChoice, resolveModel } from '../agent/providers.js';
 import { createAgentTools } from '../agent/toolset.js';
@@ -14,6 +15,9 @@ import { withToolLines } from '../project/external.js';
 import i18n from '../i18n';
 
 const TOAST_MS = 2000;
+// Closer to the end than this, the view follows the answer as it is written.
+const FOLLOW_PX = 120;
+const SUGGESTIONS = { local: ['explain', 'write', 'search'], project: ['summary', 'review', 'next'] };
 
 export default function ChatView({
   services, settings, project, session, conversation, chat, initialDraft, onDraftUsed,
@@ -32,10 +36,24 @@ export default function ChatView({
   const [editing, setEditing] = useState(null);
   const [toast, setToast] = useState('');
   const abortRef = useRef(null);
-  const endRef = useRef(null);
   const inputRef = useRef(null);
+  const scrollRef = useRef(null);
+  const following = useRef(true);
+  const [away, setAway] = useState(false);
+  // The phone's own chats (project/local.js) have no files and no desktop.
+  const hasFiles = Boolean(session.workspace);
 
-  useEffect(() => { if (initialDraft) onDraftUsed?.(); }, [initialDraft, onDraftUsed]);
+  const cancelEdit = () => { setEditing(null); setText(''); };
+
+  useBack(Boolean(editing), cancelEdit);
+  useBack(actionsFor !== null, () => setActionsFor(null));
+
+  useEffect(() => {
+    if (!initialDraft) return;
+    setText(initialDraft);
+    onDraftUsed?.();
+    inputRef.current?.focus();
+  }, [initialDraft, onDraftUsed]);
   useEffect(() => { setEditing(null); setActionsFor(null); }, [chat?.id]);
   useEffect(() => {
     if (!toast) return undefined;
@@ -54,7 +72,7 @@ export default function ChatView({
     ? `${resolved.model} · ${connectionLabel(resolved.connection)}`
     : (effective.kind === 'choice' ? effective.choice.model : effective.modelId) || t('chat.chooseModel');
   const modelProblem = !resolved.ok ? ({
-    'no-model': settings.connections.length ? t('chat.noModelAtAll') : t('picker.empty'),
+    'no-model': settings.connections.length ? t('chat.noModelAtAll') : t('chat.noConnection'),
     'no-provider': t('chat.noProvider', { model: effective.modelId }),
     'no-connection': t('chat.noModel', { provider: resolved.provider }),
     'no-base-url': t('chat.noBaseUrl', { provider: resolved.provider }),
@@ -81,7 +99,41 @@ export default function ChatView({
   const unanswered = !external && !running && !editing && last?.role === 'user';
   const failureHere = failure && failure.chatId === (chat?.id || null) ? failure.message : '';
 
-  useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [shown.length, live?.text, live?.reasoning, unanswered]);
+  // Follow the conversation as it grows, unless the user scrolled up to read.
+  const toEnd = useCallback(() => {
+    following.current = true;
+    setAway(false);
+    const box = scrollRef.current;
+    if (box) box.scrollTop = box.scrollHeight;
+  }, []);
+  const onScroll = () => {
+    const box = scrollRef.current;
+    if (!box) return;
+    following.current = box.scrollHeight - box.scrollTop - box.clientHeight < FOLLOW_PX;
+    setAway(!following.current);
+  };
+  useEffect(() => { following.current = true; }, [chat?.id, running]);
+  useEffect(() => { if (following.current) toEnd(); }, [chat?.id, shown.length, running, live?.text, live?.reasoning, unanswered, toEnd]);
+
+  // The keyboard opening, or the device turning, must not hide the end either.
+  useEffect(() => {
+    const box = scrollRef.current;
+    if (!box) return undefined;
+    const observer = new ResizeObserver(() => { if (following.current) toEnd(); });
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [toEnd]);
+
+  // The box grows with the text, wrapped lines included.
+  useEffect(() => {
+    const box = inputRef.current;
+    if (!box) return;
+    box.style.height = 'auto';
+    box.style.height = `${box.scrollHeight}px`;
+  }, [text]);
+
+  // A new chat is ready to type in.
+  useEffect(() => { if (!chat) inputRef.current?.focus(); }, [chat]);
 
   const approve = useCallback((change) => new Promise((resolve) => setApproval({ change, resolve })), []);
 
@@ -170,7 +222,9 @@ export default function ChatView({
 
   const send = () => {
     const message = text.trim();
-    if (!message || running || !resolved.ok) return;
+    if (!message || running) return;
+    // Without a model the text stays where it is while one is chosen.
+    if (!resolved.ok) { setPicking(true); return; }
     setText('');
     run({ text: message, branchFrom: editing ? messages.slice(0, editing.index) : null });
   };
@@ -213,6 +267,7 @@ export default function ChatView({
     branch: (through) => branchOnly(messages.slice(0, through + 1)),
     canRun: resolved.ok,
     external: Boolean(external),
+    newChatHint: hasFiles ? t('chat.newChatHint') : t('chat.newChatHintLocal'),
   });
 
   return (
@@ -231,12 +286,27 @@ export default function ChatView({
         </div>
       </header>
       <SyncStatus status={status} />
-      <main className="scroll messages">
+      <main className="scroll messages" ref={scrollRef} onScroll={onScroll}>
+        {!shown.length && !running && !editing && (
+          <div className="chat-empty">
+            <img src="./icon.png" alt="" className="brand-icon" />
+            <h2>{t('chat.emptyTitle')}</h2>
+            <p className="muted small">{hasFiles ? t('chat.emptyProject', { project: project.name }) : t('chat.emptyLocal')}</p>
+            <div className="suggestions">
+              {SUGGESTIONS[hasFiles ? 'project' : 'local'].map((id) => (
+                <button key={id} type="button" onClick={() => { setText(t(`chat.suggest.${id}.text`)); inputRef.current?.focus(); }}>
+                  {t(`chat.suggest.${id}.label`)}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {shown.map((message, index) => (
           <MessageBubble
             key={message.key || message.client_message_id || index}
             message={message}
             agentLabel={external?.label}
+            showOrigin={hasFiles}
             onActions={running || editing ? null : () => setActionsFor(index)}
           />
         ))}
@@ -251,7 +321,12 @@ export default function ChatView({
                 <pre>{live.reasoning}</pre>
               </details>
             )}
-            {live.text ? <Markdown>{live.text}</Markdown> : <p className="muted">{live.tool ? t('chat.toolRunning', { tool: live.tool }) : t('chat.thinking')}</p>}
+            {live.text ? <Markdown>{live.text}</Markdown> : (
+              <p className="muted typing">
+                <span className="dots" aria-hidden="true"><i /><i /><i /></span>
+                {live.tool ? t('chat.toolRunning', { tool: live.tool }) : t('chat.thinking')}
+              </p>
+            )}
           </div>
         )}
         {unanswered && (
@@ -271,16 +346,22 @@ export default function ChatView({
         {modelProblem && !external && (
           <div className="notice notice-action">
             <span>{modelProblem}</span>
-            <button type="button" className="primary" onClick={() => setPicking(true)}>{t('chat.chooseModel')}</button>
+            <button type="button" className="primary" onClick={() => setPicking(true)}>
+              {settings.connections.length ? t('chat.chooseModel') : t('setup.title')}
+            </button>
           </div>
         )}
-        <div ref={endRef} />
       </main>
+      {away && (
+        <div className="to-end">
+          <button type="button" className="icon" onClick={toEnd} aria-label={t('chat.toEnd')}><ArrowDown size={20} /></button>
+        </div>
+      )}
       {editing && (
         <div className="editing-bar">
           <Pencil size={16} />
           <span className="grow small">{t('chat.editing')}</span>
-          <button type="button" className="icon tiny" onClick={() => { setEditing(null); setText(''); }} aria-label={t('chat.cancelEdit')}><X size={18} /></button>
+          <button type="button" className="icon tiny" onClick={cancelEdit} aria-label={t('chat.cancelEdit')}><X size={18} /></button>
         </div>
       )}
       {external ? (
@@ -292,20 +373,22 @@ export default function ChatView({
         </footer>
       ) : (
       <footer className="composer">
+        <div className="composer-box">
         <textarea
           ref={inputRef}
           value={text}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={onKeyDown}
           placeholder={t('chat.placeholder')}
-          rows={Math.min(6, Math.max(1, text.split('\n').length))}
+          rows={1}
           disabled={running}
         />
         {running ? (
           <button type="button" className="icon primary" onClick={() => abortRef.current?.abort()} aria-label={t('chat.stop')}><Square size={20} /></button>
         ) : (
-          <button type="button" className="icon primary" onClick={send} disabled={!text.trim() || !resolved.ok} aria-label={t('chat.send')}><Send size={20} /></button>
+          <button type="button" className="icon primary" onClick={send} disabled={!text.trim()} aria-label={t('chat.send')}><Send size={20} /></button>
         )}
+        </div>
       </footer>
       )}
       {toast && <div className="toast" role="status">{toast}</div>}
@@ -334,7 +417,9 @@ export default function ChatView({
       {approval && <ApprovalSheet change={approval.change} onAnswer={answerApproval} />}
       {picking && (
         <ModelPicker
-          connections={settings.connections}
+          services={services}
+          settings={settings}
+          onSettingsChange={onSettingsChange}
           desktopModelId={desktopModelId}
           current={resolved.ok ? { connectionId: resolved.connection.id, model: resolved.model } : null}
           onPick={pickModel}
@@ -351,7 +436,7 @@ export default function ChatView({
  * conversation continues in a new chat: the shared history only grows, so the
  * answer that is there stays there.
  */
-function messageActions({ index, messages, t, copy, edit, retryInBranch, branch, canRun, external = false }) {
+function messageActions({ index, messages, t, copy, edit, retryInBranch, branch, canRun, external = false, newChatHint }) {
   const message = messages[index];
   if (!message) return [];
   if (external) {
@@ -370,22 +455,22 @@ function messageActions({ index, messages, t, copy, edit, retryInBranch, branch,
   // The last question with no answer is tried again in place, from the chat.
   if (question >= 0 && !(message.role === 'user' && isLast)) {
     list.push({
-      id: 'retry', Icon: RotateCcw, label: t('chat.retryInNewChat'), hint: t('chat.newChatHint'),
+      id: 'retry', Icon: RotateCcw, label: t('chat.retryInNewChat'), hint: newChatHint,
       disabled: !canRun, run: () => retryInBranch(question),
     });
   }
   if (message.role === 'user') {
-    list.push({ id: 'edit', Icon: Pencil, label: t('chat.edit'), hint: t('chat.newChatHint'), run: () => edit(index) });
+    list.push({ id: 'edit', Icon: Pencil, label: t('chat.edit'), hint: newChatHint, run: () => edit(index) });
   }
   list.push({ id: 'branch', Icon: GitBranch, label: t('chat.branch'), run: () => branch(index) });
   return list;
 }
 
-function MessageBubble({ message, agentLabel = '', onActions = null }) {
-  const { t } = useTranslation();
-  const origin = {
+function MessageBubble({ message, agentLabel = '', showOrigin = true, onActions = null }) {
+  const { t, i18n: { language } } = useTranslation();
+  const origin = showOrigin && {
     export: '', 'this-device': t('chats.fromPhone'), 'other-device': t('chats.fromOther'), external: agentLabel,
-  }[message.origin] || '';
+  }[message.origin];
   return (
     <div className={`bubble ${message.role}`}>
       {message.thoughts && (
@@ -404,7 +489,7 @@ function MessageBubble({ message, agentLabel = '', onActions = null }) {
       {(message.timestamp || origin || onActions) && (
         <div className="bubble-foot">
           <span className="bubble-meta">
-            {message.timestamp ? new Date(message.timestamp).toLocaleString() : ''}{origin ? ` · ${origin}` : ''}
+            {message.timestamp ? new Date(message.timestamp).toLocaleString(language, { dateStyle: 'short', timeStyle: 'short' }) : ''}{origin ? ` · ${origin}` : ''}
           </span>
           {onActions && (
             <button type="button" className="icon tiny bubble-more" onClick={onActions} aria-label={t('chat.actions')}>

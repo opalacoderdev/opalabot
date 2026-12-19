@@ -2,6 +2,9 @@
  * The phone's own settings: model connections, per-project model choice, and
  * this device's identity. API keys are kept apart, in the native secret store,
  * keyed by connection id; nothing else here is secret.
+ *
+ * Where a setting is kept per project, the chats that belong to none use
+ * LOCAL_ROOT (local.js) in the place of the project's folder id.
  */
 
 import { WEB_SEARCH_PROVIDERS } from '../agent/web.js';
@@ -27,6 +30,8 @@ export function defaultSettings() {
     // API's key is in the secret store.
     webSearch: { provider: 'builtin' },
     language: '',
+    // 'light', 'dark' or 'system' (ui/theme.js).
+    theme: 'light',
   };
 }
 
@@ -97,6 +102,12 @@ export function effectiveModel(settings, projectRoot, chatId, projectSettings) {
   if (chosen && typeof chosen === 'object' && chosen.model) return { kind: 'choice', choice: chosen };
   const modelId = (typeof chosen === 'string' && chosen) || projectSettings?.model || '';
   return { kind: 'project', modelId };
+}
+
+/** Forget what was kept for a chat that no longer exists. */
+export function withoutChat(settings, chatId) {
+  const { [chatId]: _removed, ...chatModels } = settings.chatModels || {};
+  return { ...settings, chatModels };
 }
 
 /** Record a pick for a chat (when there is one) and as the project's default for new chats. */

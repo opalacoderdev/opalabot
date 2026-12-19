@@ -10,7 +10,7 @@
     "close": "Close"
   },
   "signIn": {
-    "title": "Your OpalaBot projects, on the go",
+    "title": "Your computer's projects, on the go",
     "body": "Connect the Google account your desktop OpalaBot mirrors projects to. The app sees only the folders OpalaBot created.",
     "connect": "Connect Google Drive",
     "connecting": "Connecting…",
@@ -58,7 +58,19 @@
     "messages_other": "{{count}} messages",
     "fromDesktop": "desktop",
     "fromPhone": "this phone",
-    "fromOther": "another device"
+    "fromOther": "another device",
+    "search": "Search conversations",
+    "noMatch": "No conversation matches.",
+    "group": {
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "week": "This week",
+      "older": "Earlier"
+    },
+    "options": "Options for {{name}}",
+    "rename": "Rename",
+    "deleteTitle": "Delete “{{name}}”?",
+    "deleteBody": "This chat exists only on this phone and cannot be recovered."
   },
   "chat": {
     "placeholder": "Message",
@@ -96,7 +108,39 @@
     "continueInNewChat": "Continue in a new chat",
     "continueFromHere": "Continue from here in a new chat",
     "externalBranchHint": "The new chat runs on this phone's model, not on the agent: nothing reaches the computer.",
-    "externalTruncated": "Some long messages of this conversation were cut short by the agent's own log."
+    "externalTruncated": "Some long messages of this conversation were cut short by the agent's own log.",
+    "noConnection": "Connect an AI model to start chatting.",
+    "newChatHintLocal": "Continues in a new chat with the conversation up to here; this one stays as it is.",
+    "toEnd": "Go to the latest message",
+    "emptyTitle": "How can I help?",
+    "emptyLocal": "This chat stays on your phone. I can search the web and read pages.",
+    "emptyProject": "I can read, search and edit the files of {{project}}, and search the web.",
+    "suggest": {
+      "explain": {
+        "label": "Explain something",
+        "text": "Explain in simple terms: "
+      },
+      "write": {
+        "label": "Help me write",
+        "text": "Help me write "
+      },
+      "search": {
+        "label": "Search the web",
+        "text": "Search the web for "
+      },
+      "summary": {
+        "label": "Summarize the project",
+        "text": "Summarize this project and its main files."
+      },
+      "review": {
+        "label": "Review a text",
+        "text": "Review the main file and point out what can be improved."
+      },
+      "next": {
+        "label": "What is next?",
+        "text": "What seems unfinished in this project, and what should I do next?"
+      }
+    }
   },
   "approval": {
     "editTitle": "Edit {{path}}?",
@@ -151,14 +195,20 @@
     "webSearchBuiltin": "OpalaBot (no key needed)",
     "webSearchBuiltinHint": "OpalaBot's own search, as on the desktop: it asks DuckDuckGo, Bing and Wikipedia at once. When they return nothing, the chat's model looks for the answer itself, reading pages from portals it knows. You can also choose a search service with your own API key; the key stays on this phone, encrypted like the model keys.",
     "webSearchLlm": "OpalaBot LLM search (no key needed)",
-    "webSearchLlmHint": "As the desktop's LLM search: no search engine is asked. The chat's model looks for the answer itself, starting from portals it knows and reading up to 5 pages per search. Slower, and it uses the model's tokens (up to about 10 calls per search), but it does not depend on DuckDuckGo or Bing answering well."
+    "webSearchLlmHint": "As the desktop's LLM search: no search engine is asked. The chat's model looks for the answer itself, starting from portals it knows and reading up to 5 pages per search. Slower, and it uses the model's tokens (up to about 10 calls per search), but it does not depend on DuckDuckGo or Bing answering well.",
+    "theme": "Appearance",
+    "themes": {
+      "light": "Light",
+      "dark": "Dark",
+      "system": "Phone"
+    },
+    "customProvider": "Other (OpenAI-compatible)",
+    "signOutHint": "The chats kept on this phone stay."
   },
   "picker": {
     "title": "Model for this chat",
     "desktop": "Used on the desktop",
     "search": "Search models",
-    "empty": "No model connection yet. Add a provider and its API key to start chatting.",
-    "addConnection": "Add a connection",
     "manage": "Manage connections and models",
     "noModels": "No models listed yet. Add them in Settings, or load them from the provider."
   },
@@ -170,5 +220,28 @@
     "skipped_one": "{{count}} file is too large or cannot be shown on the phone, and stays online.",
     "skipped_other": "{{count}} files are too large or cannot be shown on the phone, and stay online.",
     "failed": "Saving stopped: {{message}} It continues on the next sync."
+  },
+  "home": {
+    "greeting": {
+      "morning": "Good morning!",
+      "afternoon": "Good afternoon!",
+      "evening": "Good evening!"
+    },
+    "tagline": "What shall we talk about?",
+    "ask": "Ask anything…",
+    "setupTitle": "Connect an AI model",
+    "setupBody": "Choose a provider and paste its key. It takes a minute.",
+    "pickDetail": "Choose a conversation or start a new one.",
+    "loadFailed": "Could not read this phone's chats: {{message}}"
+  },
+  "setup": {
+    "title": "Connect an AI model",
+    "choose": "Which provider do you have a key for?",
+    "keyHint": "Stays on this phone, encrypted. It is sent only to the provider.",
+    "getKey": "Get a key from {{provider}}",
+    "connect": "Connect",
+    "connecting": "Checking the key…",
+    "failed": "Could not connect: {{message}}",
+    "manual": "Set it up by hand in Settings"
   }
 }

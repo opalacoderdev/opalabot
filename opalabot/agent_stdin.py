@@ -578,6 +578,14 @@ def _is_credentials_error(low: str) -> bool:
     )
 
 
+def _model_refused_tools(msg: str) -> str:
+    """The model Ollama named in its "<model> does not support tools" refusal, or ""."""
+    import re
+
+    match = re.search(r"([^\s\"']+) does not support tools", msg, re.IGNORECASE)
+    return match.group(1).removeprefix("registry.ollama.ai/library/") if match else ""
+
+
 def _model_in_catalog(model_id: str) -> bool:
     """Whether *model_id* resolves to an entry of the global model catalog."""
     from opalabot.models_store import get_model_by_runtime_id
@@ -605,6 +613,14 @@ def _friendly_llm_error(exc: Exception, project=None) -> str:
             "JSON inside a tool argument. The tool-call JSON was invalid, commonly "
             "from unescaped LaTeX backslashes or raw newlines. Automatic correction attempts were exhausted."
         )
+
+    # Checked first among the rejections: it arrives as a BadRequestError, which
+    # the generic branch below words as a wrong parameter value. The model is the
+    # one the error names, which may be a helper's and not the session's.
+    refused_model = _model_refused_tools(msg)
+    if refused_model:
+        from opalabot.i18n import _
+        return _("err_model_without_tools", model=refused_model)
 
     # Checked before the connection branch: OpenAI-compatible servers raise this
     # as an APIConnectionError even though the server was reached and answered.

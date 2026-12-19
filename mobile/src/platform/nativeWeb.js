@@ -2,11 +2,11 @@
  * Browser stand-in for the native plugin, for `npm run dev` only.
  *
  * Google authorization has no browser implementation here: it is an Android
- * API. During development an access token can be pasted on the sign-in screen
+ * API. During development an access token can be pasted in the Projects tab
  * (for example from the OAuth 2.0 Playground with the drive.file scope); it is
  * kept for this browser session only and expires after an hour like any other.
  * Secrets go to sessionStorage — this is a development surface, not a secure
- * one, and the sign-in screen says so.
+ * one, and that screen says so.
  */
 
 import { WebPlugin } from '@capacitor/core';
@@ -36,6 +36,8 @@ export class OpalaNativeWeb extends WebPlugin {
   async appIdentity() {
     throw this.unavailable('The app identity exists only in the Android app.');
   }
+
+  async setNightMode() {}
 
   async secureGet({ key }) {
     return { value: safe(() => sessionStorage.getItem(SECRET_PREFIX + key)) };

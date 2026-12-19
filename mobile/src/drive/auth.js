@@ -9,6 +9,15 @@
 
 import { DRIVE_FILE_SCOPE } from '../platform/native.js';
 
+/** Google did not authorize the app; `code` is Google's status number, when it gave one. */
+export class DriveAuthorizationError extends Error {
+  constructor(message, code = '') {
+    super(message);
+    this.name = 'DriveAuthorizationError';
+    this.code = String(code ?? '');
+  }
+}
+
 const TOKEN_LIFETIME_MS = 50 * 60 * 1000;
 
 export function createAuth(plugin, clock = Date.now) {
@@ -17,8 +26,9 @@ export function createAuth(plugin, clock = Date.now) {
   let email = '';
 
   async function authorize() {
-    const result = await plugin.authorize({ scopes: [DRIVE_FILE_SCOPE] });
-    if (!result?.accessToken) throw new Error('Google did not return an access token.');
+    const result = await plugin.authorize({ scopes: [DRIVE_FILE_SCOPE] })
+      .catch((error) => { throw new DriveAuthorizationError(error?.message || String(error), error?.code); });
+    if (!result?.accessToken) throw new DriveAuthorizationError('Google did not return an access token.');
     token = result.accessToken;
     obtainedAt = clock();
     if (result.email) email = result.email;

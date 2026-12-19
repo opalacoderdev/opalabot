@@ -5723,11 +5723,15 @@ class AsyncHTTPServer:
                 LocalOllamaUnavailableError,
                 load_local_ollama_models,
             )
+            from opalabot.ollama_model_check import check_models
             try:
                 added_models = load_local_ollama_models()
                 self.send_response(writer, 200, json.dumps({
                     "models": added_models,
                     "added_count": len(added_models),
+                    "ollama_problems": await asyncio.to_thread(
+                        check_models, [m["id"] for m in added_models]
+                    ),
                 }).encode('utf-8'), "application/json")
             except LocalOllamaNotInstalledError:
                 self.send_response(writer, 409, b'{"error":"ollama_not_installed"}', "application/json")
@@ -5738,13 +5742,20 @@ class AsyncHTTPServer:
         elif path == '/api/settings/models' and method == 'POST':
             from opalabot.models_store import add_or_update_model
             from opalabot.context_discovery import ensure_provider_context_window
+            from opalabot.ollama_model_check import check_models
             try:
                 add_or_update_model(data)
                 # An "Auto" entry learns its window from the provider now, so the
                 # list shows it before the model's first turn. Off the event loop:
                 # the provider may take a few seconds to answer.
                 await asyncio.to_thread(ensure_provider_context_window, str(data.get("id") or ""))
-                self.send_response(writer, 200, b'{"success":true}', "application/json")
+                # Saved either way: the front-end warns about a model Ollama
+                # would refuse.
+                problems = await asyncio.to_thread(check_models, [str(data.get("id") or "")])
+                self.send_response(writer, 200, json.dumps({
+                    "success": True,
+                    "ollama_problems": problems,
+                }).encode('utf-8'), "application/json")
             except ValueError as e:
                 self.send_response(writer, 400, json.dumps({"error": str(e)}).encode('utf-8'), "application/json")
             except Exception as e:
@@ -5826,6 +5837,7 @@ class AsyncHTTPServer:
         elif path == '/api/settings/providers/models/import' and method == 'POST':
             # Registers the models the user kept checked in "Load models".
             from opalabot.models_store import import_connection_models
+            from opalabot.ollama_model_check import check_models
             names = data.get("names")
             if not isinstance(names, list):
                 self.send_response(writer, 400, b'{"error":"names must be a list"}', "application/json")
@@ -5835,6 +5847,9 @@ class AsyncHTTPServer:
                 self.send_response(writer, 200, json.dumps({
                     "models": added,
                     "added_count": len(added),
+                    "ollama_problems": await asyncio.to_thread(
+                        check_models, [m["id"] for m in added]
+                    ),
                 }).encode('utf-8'), "application/json")
             except ValueError as e:
                 self.send_response(writer, 400, json.dumps({"error": str(e)}).encode('utf-8'), "application/json")

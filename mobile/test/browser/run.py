@@ -8,12 +8,14 @@ Drives the built app (`dist/`) at a phone-sized viewport with real input
 through the DevTools Protocol, while Google Drive and the model provider are
 answered by fakes behind request interception:
 
-  sign in (development token) → project list → open project → configure a
-  connection → chat turn that reads a file, proposes an edit, is approved →
+  a first chat with no Google account: the model is connected from the chat,
+  the turn runs, the chat survives a restart, is renamed and deleted → the
+  theme is chosen → connect Drive (development token) in the Projects tab →
+  project list → open project → add a model in Settings → chat turn that reads a file, proposes an edit, is approved →
   the answer renders with KaTeX → the journal and the edited file are in the
   fake Drive in the desktop's format → a failed turn is tried again in place,
   an answer is tried again in a new chat → the file viewer shows the new text
-  → at tablet size, chats and files open beside the list.
+  → the app starts while Drive does not answer → at tablet size, chats and files open beside the list.
 
 What it cannot cover: the native plugin (Google authorization, Keystore,
 native streaming). Those run only on Android. The browser is started with web
@@ -195,6 +197,9 @@ def tool_call(call_id, name, args):
     ])
 
 
+LOCAL_SCRIPT = [
+    sse([{"choices": [{"delta": {"content": "An opal is a gemstone."}}]}]),
+]
 MODEL_SCRIPT = [
     tool_call("c1", "read_file", {"path": "main.tex"}),
     tool_call("c2", "edit_file", {"path": "main.tex", "old_string": "Hello world", "new_string": "Hello from the phone"}),
@@ -322,7 +327,7 @@ async def main(headful: bool, shots: str) -> int:
     app_url = f"http://127.0.0.1:{server.server_address[1]}/index.html"
 
     drive = FakeDrive()
-    script = list(MODEL_SCRIPT)
+    script = LOCAL_SCRIPT + MODEL_SCRIPT
     model_requests = []
     drive_calls = []
     drive_open = asyncio.Event()
@@ -358,6 +363,11 @@ async def main(headful: bool, shots: str) -> int:
                     status, payload = drive.handle(request["method"], request["url"], body)
                     text = payload if isinstance(payload, str) else json.dumps(payload)
                     content_type = "text/plain" if isinstance(payload, str) else "application/json"
+                elif request["url"].endswith("api.openai.com/v1/models"):
+                    good_key = request["headers"].get("Authorization") == "Bearer sk-test"
+                    status = 200 if good_key else 401
+                    text = json.dumps({"data": [{"id": "gpt-home"}]} if good_key else {"error": {"message": "Incorrect API key"}})
+                    content_type = "application/json"
                 elif "api.openai.com" in request["url"]:
                     model_requests.append(json.loads(body))
                     entry = script.pop(0)
@@ -379,10 +389,81 @@ async def main(headful: bool, shots: str) -> int:
             await page.send("Runtime.enable")
             await page.send("Emulation.setLocaleOverride", locale="en-US")
             await page.send("Emulation.setDeviceMetricsOverride", width=VIEWPORT[0], height=VIEWPORT[1], deviceScaleFactor=2, mobile=True)
+            # Motion off, so a tap lands where the element was measured; a
+            # phone in dark mode, where the app is still light until asked.
+            await page.send("Emulation.setEmulatedMedia", features=[
+                {"name": "prefers-reduced-motion", "value": "reduce"}, {"name": "prefers-color-scheme", "value": "dark"}])
             await page.send("Page.navigate", url=app_url)
 
-            check("the sign-in screen offers a development token in a browser",
-                  await page.wait("document.querySelector('.dev-card input')"))
+            # ── A chat without Google Drive ──
+            check("the app opens ready for a new chat, with no sign-in",
+                  await page.wait(f"{page.visible('.hero-ask')} && !{page.visible('.dev-card')}"))
+            check("the app starts light on a phone in dark mode", await page.js("document.documentElement.dataset.theme === 'light'"))
+            await page.screenshot(os.path.join(shots, "0-home.png"))
+            await page.click_selector(".hero-ask")
+            check("a new chat is ready to type in", await page.wait("document.activeElement?.matches('.composer textarea')"))
+            await page.screenshot(os.path.join(shots, "0-new-chat.png"))
+            await page.type(".composer textarea", "What is an opal?")
+            await page.click_selector("button[aria-label='Send']")
+            check("sending without a model offers to connect one", await page.wait("document.querySelector('.provider-grid')"))
+            await page.screenshot(os.path.join(shots, "0-setup.png"))
+            await page.click_text("OpenAI", ".provider-tile")
+            await page.type(".provider-form input[type=password]", "sk-wrong")
+            await page.click_text("Connect", ".provider-form button[type=submit]")
+            check("a key the provider refuses is reported, and nothing is saved",
+                  await page.wait("document.querySelector('.provider-form .error')?.innerText.includes('Incorrect API key')"))
+            await page.js("document.querySelector('.provider-form input[type=password]').select()")
+            await page.send("Input.insertText", text="sk-test")
+            await page.click_text("Connect", ".provider-form button[type=submit]")
+            await page.click_text("gpt-home", ".picker-row")
+            check("the typed question waited for the model",
+                  await page.js("document.querySelector('.composer textarea').value") == "What is an opal?")
+            await page.click_selector("button[aria-label='Send']")
+            check("the chat answers with no Google account", await page.wait("document.body.innerText.includes('An opal is a gemstone')", 15))
+            offered = sorted(tool["function"]["name"] for tool in model_requests[0].get("tools", []))
+            check("outside a project only the web tools are offered", offered == ["fetch_page", "web_search"], str(offered))
+            await page.wait("!document.querySelector(\"button[aria-label='Stop']\")", 10)
+            await page.screenshot(os.path.join(shots, "0-chat.png"))
+
+            async def press_back():
+                for kind in ("keyDown", "keyUp"):
+                    await page.send("Input.dispatchKeyEvent", type=kind, key="Escape", code="Escape", windowsVirtualKeyCode=27)
+
+            await press_back()
+            check("Back returns from the chat to the first screen",
+                  await page.wait(f"{page.visible('.hero-ask')} && {page.visible('.row')}?.innerText.includes('What is an opal?')"))
+            await page.send("Page.navigate", url=app_url + "?again")
+            check("the chat is there after a restart", await page.wait(f"{page.visible('.row')}?.innerText.includes('What is an opal?')"))
+            await page.screenshot(os.path.join(shots, "0-home-chats.png"))
+            await page.click_selector(".row-more")
+            await page.click_text("Rename", ".chat-options button")
+            await page.js("document.querySelector('.chat-options input').select()")
+            await page.send("Input.insertText", text="Gemstones")
+            await page.click_text("Save", ".chat-options button")
+            check("a chat is renamed", await page.wait(f"{page.visible('.row .row-title')}?.innerText === 'Gemstones'"))
+            await page.click_selector(".row-more")
+            await page.click_text("Delete", ".chat-options button")
+            check("deleting asks first", await page.wait("document.querySelector('.chat-options')?.innerText.includes('cannot be recovered')"))
+            await page.click_text("Delete", ".chat-options button")
+            check("a chat is deleted", await page.wait("document.body.innerText.includes('No conversations yet')"))
+            check("none of this asked Google Drive for anything", not drive_calls, str(drive_calls))
+            model_requests.clear()
+
+            await page.click_selector("button[aria-label='Settings']")
+            await page.click_text("Dark", ".segmented button")
+            check("the dark theme is applied at once", await page.wait("document.documentElement.dataset.theme === 'dark'"))
+            await page.screenshot(os.path.join(shots, "0-settings-dark.png"))
+            await press_back()
+            await page.screenshot(os.path.join(shots, "0-home-dark.png"))
+            await page.click_selector("button[aria-label='Settings']")
+            await page.click_text("Light", ".segmented button")
+            await press_back()
+
+            # ── Projects, from Google Drive ──
+            await page.click_text("Projects", ".tabs button")
+            check("the Projects tab offers to connect, with a development token in a browser",
+                  await page.wait(f"{page.visible('.dev-card input')}"))
+            await page.screenshot(os.path.join(shots, "0-connect.png"))
             await page.type(".dev-card input", "dev-token")
             await page.click_text("Use token")
             check("the project list shows the mirrored project", await page.wait("document.body.innerText.includes('thesis')"))
@@ -403,8 +484,10 @@ async def main(headful: bool, shots: str) -> int:
             check("OpalaBot's LLM search can be chosen on its own, as on the desktop",
                   await page.js("[...document.querySelectorAll('select option')].some((o) => o.value === 'llm' "
                                 "&& o.textContent === 'OpalaBot LLM search (no key needed)')"))
+            cards = "document.querySelectorAll('.card input[type=password]').length"
+            check("the connection made from the chat is listed", await page.js(cards) == 1)
             await page.click_text("Add connection")
-            await page.wait("document.querySelector('.card input[type=password]')")
+            check("another connection can be added", await page.wait(f"{cards} === 2"))
             await page.type(".card input[type=password]", "sk-test")
             await page.click_selector("h1")  # blur saves the key
             await page.type(".inline-add input", "gpt-other")
@@ -533,7 +616,7 @@ async def main(headful: bool, shots: str) -> int:
             # was already read is shown at once, not an empty first-run screen.
             await page.click_selector(".viewer-bar button[aria-label='Back']")  # close the file
             await page.click_text("Chats", ".tabs button")
-            await page.click_selector("button[aria-label='Back']")  # project → project list
+            await press_back()  # project → project list
             await page.wait("document.body.innerText.includes('thesis')")
             drive_open.clear()
             await page.click_text("thesis", ".row")
@@ -547,12 +630,32 @@ async def main(headful: bool, shots: str) -> int:
             check("the project list marks the project as offline",
                   await page.wait("[...document.querySelectorAll('.row')].some(r => r.innerText.includes('thesis') && r.querySelector('.badge'))", 5))
 
+            # A cold start with Drive not answering: the app opens, and the
+            # projects this phone knows are listed.
+            drive_open.clear()
+            await page.send("Page.navigate", url=app_url + "?offline")
+            check("the app starts while Drive does not answer", await page.wait(page.visible(".hero-ask"), 3))
+            await page.click_text("Projects", ".tabs button")
+            check("known projects are listed while Drive does not answer",
+                  await page.wait(f"{page.visible('.row')}?.innerText.includes('thesis')", 3))
+            await page.screenshot(os.path.join(shots, "0-projects-offline.png"))
+            drive_open.set()
+
             # At tablet size the list stays beside what is open.
             await page.send("Emulation.setDeviceMetricsOverride", width=TABLET[0], height=TABLET[1], deviceScaleFactor=2, mobile=True)
             await page.click_text("thesis", ".row")
             check("a tablet shows the list and an empty detail pane",
                   await page.wait("document.querySelector('.split .pane-list') && document.querySelector('.pane-empty')"))
+            # Turning the device keeps the chat and what is being typed.
             await page.click_text("Main Chat (branch)", ".row")
+            await page.type(".pane-detail .composer textarea", "half a thought")
+            for width, height in (VIEWPORT, TABLET):
+                await page.send("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=2, mobile=True)
+                await asyncio.sleep(0.3)
+                check(f"a draft survives turning the device to {width}x{height}",
+                      await page.js(f"{page.visible('.composer textarea')}?.value === 'half a thought'"))
+                check("and the end of the conversation stays in view",
+                      await page.js(f"(() => {{ const m = {page.visible('.messages')}; return m.scrollHeight - m.scrollTop - m.clientHeight < 4; }})()"))
             check("a chat opens beside the list",
                   await page.wait("document.querySelector('.pane-detail .chat-screen')?.innerText.includes('A fresh answer') && "
                                   f"{page.visible('.pane-list .tabs')}"))

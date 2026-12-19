@@ -10,7 +10,7 @@
     "close": "Fechar"
   },
   "signIn": {
-    "title": "Seus projetos do OpalaBot, em qualquer lugar",
+    "title": "Os projetos do computador, com você",
     "body": "Conecte a conta Google para a qual o OpalaBot do computador espelha os projetos. O app vê apenas as pastas criadas pelo OpalaBot.",
     "connect": "Conectar ao Google Drive",
     "connecting": "Conectando…",
@@ -58,7 +58,19 @@
     "messages_other": "{{count}} mensagens",
     "fromDesktop": "computador",
     "fromPhone": "este celular",
-    "fromOther": "outro aparelho"
+    "fromOther": "outro aparelho",
+    "search": "Buscar conversas",
+    "noMatch": "Nenhuma conversa encontrada.",
+    "group": {
+      "today": "Hoje",
+      "yesterday": "Ontem",
+      "week": "Esta semana",
+      "older": "Anteriores"
+    },
+    "options": "Opções de {{name}}",
+    "rename": "Renomear",
+    "deleteTitle": "Excluir “{{name}}”?",
+    "deleteBody": "Este chat existe só neste celular e não pode ser recuperado."
   },
   "chat": {
     "placeholder": "Mensagem",
@@ -96,7 +108,39 @@
     "continueInNewChat": "Continuar em um novo chat",
     "continueFromHere": "Continuar daqui em um novo chat",
     "externalBranchHint": "O novo chat roda no modelo deste celular, não no agente: nada chega ao computador.",
-    "externalTruncated": "Algumas mensagens longas desta conversa foram cortadas pelo próprio registro do agente."
+    "externalTruncated": "Algumas mensagens longas desta conversa foram cortadas pelo próprio registro do agente.",
+    "noConnection": "Conecte um modelo de IA para começar a conversar.",
+    "newChatHintLocal": "Continua em um novo chat com a conversa até aqui; esta fica como está.",
+    "toEnd": "Ir para a última mensagem",
+    "emptyTitle": "Como posso ajudar?",
+    "emptyLocal": "Este chat fica no seu celular. Posso buscar na web e ler páginas.",
+    "emptyProject": "Posso ler, buscar e editar os arquivos de {{project}}, e buscar na web.",
+    "suggest": {
+      "explain": {
+        "label": "Explicar um assunto",
+        "text": "Explique de forma simples: "
+      },
+      "write": {
+        "label": "Ajudar a escrever",
+        "text": "Ajude-me a escrever "
+      },
+      "search": {
+        "label": "Buscar na web",
+        "text": "Busque na web sobre "
+      },
+      "summary": {
+        "label": "Resumir o projeto",
+        "text": "Resuma este projeto e seus arquivos principais."
+      },
+      "review": {
+        "label": "Revisar um texto",
+        "text": "Revise o arquivo principal e aponte o que pode melhorar."
+      },
+      "next": {
+        "label": "O que falta?",
+        "text": "O que parece inacabado neste projeto e qual deve ser o próximo passo?"
+      }
+    }
   },
   "approval": {
     "editTitle": "Editar {{path}}?",
@@ -151,14 +195,20 @@
     "webSearchBuiltin": "OpalaBot (sem chave)",
     "webSearchBuiltinHint": "A busca própria do OpalaBot, como no desktop: consulta DuckDuckGo, Bing e Wikipédia ao mesmo tempo. Quando não retornam nada, o próprio modelo da conversa procura a resposta, lendo páginas de portais que conhece. Você também pode escolher um serviço de busca com sua própria chave de API; a chave fica neste celular, criptografada como as chaves dos modelos.",
     "webSearchLlm": "Busca por LLM do OpalaBot (sem chave)",
-    "webSearchLlmHint": "Como a busca por LLM do desktop: nenhum buscador é consultado. O próprio modelo da conversa procura a resposta, partindo de portais que conhece e lendo até 5 páginas por busca. É mais lenta e gasta tokens do modelo (até cerca de 10 chamadas por busca), mas não depende de o DuckDuckGo ou o Bing responderem bem."
+    "webSearchLlmHint": "Como a busca por LLM do desktop: nenhum buscador é consultado. O próprio modelo da conversa procura a resposta, partindo de portais que conhece e lendo até 5 páginas por busca. É mais lenta e gasta tokens do modelo (até cerca de 10 chamadas por busca), mas não depende de o DuckDuckGo ou o Bing responderem bem.",
+    "theme": "Aparência",
+    "themes": {
+      "light": "Claro",
+      "dark": "Escuro",
+      "system": "Do celular"
+    },
+    "customProvider": "Outro (compatível com OpenAI)",
+    "signOutHint": "Os chats guardados neste celular permanecem."
   },
   "picker": {
     "title": "Modelo deste chat",
     "desktop": "Usado no computador",
     "search": "Buscar modelos",
-    "empty": "Ainda não há conexão de modelo. Adicione um provedor e a chave de API para começar a conversar.",
-    "addConnection": "Adicionar conexão",
     "manage": "Gerenciar conexões e modelos",
     "noModels": "Nenhum modelo listado ainda. Adicione nas Configurações ou carregue do provedor."
   },
@@ -170,5 +220,28 @@
     "skipped_one": "{{count}} arquivo é grande demais ou não pode ser exibido no celular, e fica só online.",
     "skipped_other": "{{count}} arquivos são grandes demais ou não podem ser exibidos no celular, e ficam só online.",
     "failed": "O salvamento parou: {{message}} Ele continua na próxima sincronização."
+  },
+  "home": {
+    "greeting": {
+      "morning": "Bom dia!",
+      "afternoon": "Boa tarde!",
+      "evening": "Boa noite!"
+    },
+    "tagline": "Sobre o que vamos conversar?",
+    "ask": "Pergunte qualquer coisa…",
+    "setupTitle": "Conectar um modelo de IA",
+    "setupBody": "Escolha um provedor e cole a chave. Leva um minuto.",
+    "pickDetail": "Escolha uma conversa ou comece uma nova.",
+    "loadFailed": "Não foi possível ler os chats deste celular: {{message}}"
+  },
+  "setup": {
+    "title": "Conectar um modelo de IA",
+    "choose": "De qual provedor você tem uma chave?",
+    "keyHint": "Fica neste celular, criptografada. Só é enviada ao próprio provedor.",
+    "getKey": "Obter uma chave em {{provider}}",
+    "connect": "Conectar",
+    "connecting": "Verificando a chave…",
+    "failed": "Não foi possível conectar: {{message}}",
+    "manual": "Configurar manualmente"
   }
 }

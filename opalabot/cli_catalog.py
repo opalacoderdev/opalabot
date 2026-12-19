@@ -461,6 +461,24 @@ async def _discover_saved_model_window(model_id: str) -> None:
     await asyncio.to_thread(ensure_provider_context_window, model_id)
 
 
+async def _ollama_problem_warning(model_id: str) -> str:
+    """The warning for a model Ollama would refuse, or ""."""
+    import asyncio
+    from .ollama_model_check import UNREADABLE, check_models
+
+    for problem in await asyncio.to_thread(check_models, [model_id]):
+        if problem["problem"] == UNREADABLE:
+            return _("model_unreadable_warning", model=problem["name"], detail=problem["detail"])
+        return _("model_without_tools_warning", model=problem["name"])
+    return ""
+
+
+async def _warn_about_ollama_problem(model_id: str) -> None:
+    warning = await _ollama_problem_warning(model_id)
+    if warning:
+        T.warning(_escape(warning))
+
+
 def _print_model(model: dict) -> None:
     T.console.print(f"\n[bold]{_escape(model.get('id') or '')}[/bold]")
     rows = [
@@ -590,6 +608,7 @@ async def catalog_models(state: REPLState, action: str, rest: list[str]) -> str:
             return "continue"
         await _discover_saved_model_window(payload["id"])
         T.success(_("cli_model_added", id=payload["id"]))
+        await _warn_about_ollama_problem(payload["id"])
         T.console.print(f"[dim]{_('cli_model_added_hint', id=payload['id'])}[/dim]")
         return "continue"
 
@@ -629,6 +648,7 @@ async def catalog_models(state: REPLState, action: str, rest: list[str]) -> str:
             return "continue"
         await _discover_saved_model_window(payload.get("id") or model_id)
         T.success(_("cli_model_updated", id=payload.get("id") or model_id))
+        await _warn_about_ollama_problem(payload.get("id") or model_id)
         return "continue"
 
     T.error(_escape(_("cli_usage_models_catalog")))
@@ -853,6 +873,7 @@ async def cmd_add_model(state: REPLState, args: list[str]) -> str:
     saved = get_model(model_id)
     if saved is not None:
         _print_model(saved)
+    await _warn_about_ollama_problem(model_id)
     T.console.print(f"[dim]{_escape(_('cli_wizard_model_next', id=model_id))}[/dim]")
     return "continue"
 
