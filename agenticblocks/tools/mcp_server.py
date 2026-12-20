@@ -32,13 +32,13 @@ SDK's server stack (Starlette and friends).
 from __future__ import annotations
 
 import inspect
-import json
 from typing import Any, Awaitable, Callable, Mapping, Sequence
 
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 
 from agenticblocks.core.block import Block
 from agenticblocks.tools.mcp_client import MCPToolResult, MCPToolSpec, normalize_input_schema
+from agenticblocks.utils.tool_calls import render_tool_output
 
 ListTools = Callable[[], Awaitable[Sequence[MCPToolSpec]]]
 CallTool = Callable[[str, dict], Awaitable[MCPToolResult]]
@@ -65,16 +65,8 @@ def _validation_message(error: ValidationError) -> str:
 
 
 def render_block_output(output: Any) -> str:
-    """A Block's output as the text of a tool result."""
-    if isinstance(output, BaseModel):
-        fields = type(output).model_fields
-        if set(fields) == {"result"}:
-            output = getattr(output, "result")
-        else:
-            return output.model_dump_json()
-    if isinstance(output, str):
-        return output
-    return json.dumps(output, ensure_ascii=False, default=str)
+    """A Block's output as the text of a tool result, as an agent's own tool call renders it."""
+    return render_tool_output(output)
 
 
 def validate_block_arguments(block: Block, arguments: Mapping[str, Any] | None) -> str | None:

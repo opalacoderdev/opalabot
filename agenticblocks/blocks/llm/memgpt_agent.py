@@ -40,6 +40,8 @@ from agenticblocks.utils.tool_calls import (
     OLLAMA_TOOL_CALL_JSON_ALERT,
     is_ollama_tool_call_json_error,
     malformed_tool_call_alert,
+    render_tool_error,
+    render_tool_output,
     tool_arguments_json_error,
     unknown_tool_message,
 )
@@ -98,16 +100,11 @@ async def _execute_tool_call(
         args_dict = json.loads(tool_call.function.arguments)
         input_model = block.input_schema()(**args_dict)
         result = await block.run(input=input_model)
-        if hasattr(result, "model_dump"):
-            content_str = json.dumps(result.model_dump(exclude_none=True))
-        elif isinstance(result, str):
-            content_str = result
-        else:
-            content_str = json.dumps(result)
+        content_str = render_tool_output(result)
         message = {"role": "tool", "tool_call_id": tool_call.id, "name": function_name, "content": content_str + sys_msg}
         error = None
     except Exception as e:
-        message = {"role": "tool", "tool_call_id": tool_call.id, "name": function_name, "content": json.dumps({"error": str(e)})}
+        message = {"role": "tool", "tool_call_id": tool_call.id, "name": function_name, "content": render_tool_error(str(e))}
         error = str(e)
     await invoke_hook(on_end, ToolCallEvent(
         call_id=str(tool_call.id), index=index, tool=function_name,

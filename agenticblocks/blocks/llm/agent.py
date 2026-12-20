@@ -20,6 +20,8 @@ from agenticblocks.utils.tool_calls import (
     OLLAMA_TOOL_CALL_JSON_ALERT,
     is_ollama_tool_call_json_error,
     malformed_tool_call_alert,
+    render_tool_error,
+    render_tool_output,
     tool_arguments_json_error,
     unknown_tool_message,
 )
@@ -1134,8 +1136,8 @@ class LLMAgentBlock(AgentBlock[AgentInput, AgentOutput]):
                     # RUN: the main agent transparently triggers a subordinate agent (A2A).
                     result = await matched_block.run(input=input_model)
 
-                    # The typed output is serialised back to JSON for LiteLLM's history.
-                    tool_result_content = json.dumps(result.model_dump(exclude_none=True) if hasattr(result, "model_dump") else result)
+                    # The output as the text the model reads (a single result verbatim).
+                    tool_result_content = render_tool_output(result)
                     messages.append({
                         "role": "tool",
                         "tool_call_id": tool_call.id,
@@ -1155,7 +1157,7 @@ class LLMAgentBlock(AgentBlock[AgentInput, AgentOutput]):
                         call_id=str(tool_call.id), index=tool_call_count, tool=function_name,
                         arguments=raw_arguments, phase="end", ok=False, error=str(e),
                     ))
-                    tool_result_content = json.dumps({"error": f"{str(e)}. Please fix your tool call and try again. CRITICAL: Do NOT apologize to the user for this error. Correct it silently."})
+                    tool_result_content = render_tool_error(f"{str(e)}. Please fix your tool call and try again. CRITICAL: Do NOT apologize to the user for this error. Correct it silently.")
                     messages.append({
                         "role": "tool",
                         "tool_call_id": tool_call.id,

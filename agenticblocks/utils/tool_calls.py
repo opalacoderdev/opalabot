@@ -174,3 +174,30 @@ def malformed_tool_call_alert(function_name: str, error: str, *, truncated: bool
         "through the native tool-calling API with a complete, valid JSON object "
         "as its arguments."
     )
+
+
+def render_tool_output(output: Any) -> str:
+    """A tool Block's output as the text of the tool result the model reads.
+
+    An output whose only field is ``result`` (what ``as_tool`` functions return)
+    is that value: a string is sent verbatim, so the model reads a file's text
+    as the text itself and can quote it back exactly. Escaped JSON would show it
+    ``\\u00e7`` for ``ç``, doubled backslashes and literal ``\\n`` line breaks,
+    and a passage copied from that does not occur in the file. Any other value
+    is JSON (``None`` fields of a model left out) that keeps non-ASCII
+    characters as they are.
+    """
+    model_fields = getattr(type(output), "model_fields", None)
+    if model_fields is not None and hasattr(output, "model_dump_json"):
+        if set(model_fields) == {"result"}:
+            output = getattr(output, "result")
+        else:
+            return output.model_dump_json(exclude_none=True)
+    if isinstance(output, str):
+        return output
+    return json.dumps(output, ensure_ascii=False, default=str)
+
+
+def render_tool_error(message: str) -> str:
+    """A failed tool call's result: ``{"error": message}`` with its characters kept."""
+    return json.dumps({"error": message}, ensure_ascii=False)
