@@ -134,6 +134,7 @@ import { useCustomDialog } from './components/modals/CustomDialogProvider';
 
 import EditModelsModal from './components/modals/EditModelsModal';
 import { chatsUsingModel, resolveChatModels, withChatModel } from './utils/chatModels.js';
+import { contextWindowConfigKey } from './utils/contextWindow.js';
 import {
   applyAutoTitleResult,
   shouldAutoTitleAfterUserMessage,
@@ -517,6 +518,21 @@ export default function App() {
       }
       : null
   );
+  // The window the chat on screen runs against *now*, as the backend resolves
+  // it from the chat's model, the project's settings and the catalog
+  // (`chat_context_window`), tagged with the chat it belongs to so a switch can
+  // never draw another chat's window. `window` is 0 when it is unknown and the
+  // whole value null until the backend has answered for that chat.
+  const [chatContextWindow, setChatContextWindow] = useState(null);
+  // Apply what an endpoint reports about one chat's context: the occupancy
+  // and, separately, the window -- which a chat that never ran also has.
+  const applyChatContextReport = (chatId, payload) => {
+    setChatContextUsage(contextUsageFromPayload(payload?.context_usage));
+    setChatContextWindow({
+      chatId,
+      window: typeof payload?.context_window === 'number' ? payload.context_window : null,
+    });
+  };
   const [chatInput, setChatInput] = useState('');
   // Bumped when something outside the chat (e.g. the PDF viewer's "Ask about")
   // drops text into the composer and the caret should land there.
@@ -1381,6 +1397,33 @@ export default function App() {
   // default, else the catalog's global default (backend: resolve_chat_models).
   const activeChatModels = resolveChatModels({ chats, chatId: activeChatId, project: activeProject, globalModels });
 
+  // The context indicator follows the configuration that sizes the chat's
+  // window (utils/contextWindow.js). Opening a chat reads its window with the
+  // history, so only a change under the same chat -- picking another model for
+  // it, editing the project or the catalog entry, a new global default -- asks
+  // the backend again, instead of the battery waiting for the next message.
+  const chatWindowConfigKey = contextWindowConfigKey(activeChatModels.model, globalModels, activeProject);
+  const contextWindowConfigRef = useRef({ chatId: '', key: '' });
+  useEffect(() => {
+    const previous = contextWindowConfigRef.current;
+    contextWindowConfigRef.current = { chatId: activeChatId, key: chatWindowConfigKey };
+    if (!activeProject?.name || !activeChatId) return;
+    if (previous.chatId !== activeChatId || previous.key === chatWindowConfigKey) return;
+    const projectName = activeProject.name;
+    const chatId = activeChatId;
+    (async () => {
+      try {
+        const res = await fetch(`/api/chat/context-usage?project_name=${encodeURIComponent(projectName)}&chat_id=${encodeURIComponent(chatId)}&t=${Date.now()}`);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+        if (activeChatIdRef.current !== chatId) return;
+        applyChatContextReport(chatId, data);
+      } catch (err) {
+        console.error('Could not refresh the chat context usage:', err);
+      }
+    })();
+  }, [chatWindowConfigKey, activeChatId]);
+
   const handleGlobalModelSave = async (modelData) => {
     try {
       const previousModelId = modelData.previous_id || modelData.id;
@@ -1555,7 +1598,7 @@ export default function App() {
               .then(histData => {
                 startTransition(() => {
                   // The server still holds the measured window for this chat.
-                  setChatContextUsage(contextUsageFromPayload(histData.context_usage));
+                  applyChatContextReport(currentChatId, histData);
                   if (histData.history && histData.history.length > 0) {
                     // Restore previous conversation
                     setChatMessages(attachThoughtActivityToMessages(histData.history, histData.activity || [], histData.thought_windows || []));
@@ -1647,7 +1690,7 @@ export default function App() {
           if (activeChatIdRef.current !== id) return;
           const greeting = activeProject.project_name || activeProject.name;
           startTransition(() => {
-            setChatContextUsage(contextUsageFromPayload(data.context_usage));
+            applyChatContextReport(id, data);
             if (data.history && data.history.length > 0) {
               setChatMessages(attachThoughtActivityToMessages(data.history, data.activity || [], data.thought_windows || []));
             } else {
@@ -1725,7 +1768,7 @@ export default function App() {
 
       // Another chat is another history: the previous chat's measurement no
       // longer applies, and this one's comes back with its transcript.
-      setChatContextUsage(contextUsageFromPayload(data.context_usage));
+      applyChatContextReport(chatId, data);
       setActiveChatId(chatId);
       setActiveProject(prev => prev ? { ...prev, current_chat_id: chatId } : null);
       setChatMessages(data.history || []);
@@ -5116,7 +5159,7 @@ export default function App() {
       const data = await res.json();
       if (activeChatIdRef.current !== chatId || isTurnBusy()) return;
       startTransition(() => {
-        setChatContextUsage(contextUsageFromPayload(data.context_usage));
+        applyChatContextReport(chatId, data);
         if (data.history && data.history.length > 0) {
           setChatMessages(attachThoughtActivityToMessages(data.history, data.activity || [], data.thought_windows || []));
         }
@@ -6477,6 +6520,7 @@ export default function App() {
               onShowThinking={showThinkingPanel}
               chatResponseStream={isLiveTurnOnScreen ? chatResponseStream : ''}
               chatContextUsage={chatContextUsage}
+              chatContextWindow={chatContextWindow?.chatId === activeChatId ? chatContextWindow.window : null}
               setChatContextUsage={setChatContextUsage}
               activeProject={activeProject}
               isChatVisible={isChatVisible}
@@ -6628,6 +6672,7 @@ export default function App() {
               onShowThinking={showThinkingPanel}
               chatResponseStream={isLiveTurnOnScreen ? chatResponseStream : ''}
               chatContextUsage={chatContextUsage}
+              chatContextWindow={chatContextWindow?.chatId === activeChatId ? chatContextWindow.window : null}
               setChatContextUsage={setChatContextUsage}
               activeProject={activeProject}
               isChatVisible={isChatVisible}

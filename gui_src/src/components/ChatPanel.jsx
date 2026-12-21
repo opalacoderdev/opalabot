@@ -26,6 +26,7 @@ import { buildQuoteExcerptPrompt } from '../utils/askAboutPrompt.js';
 import SearchChatsModal from './modals/SearchChatsModal.jsx';
 import ModelSelect from './ModelSelect.jsx';
 import { chatModelChoice, resolveChatModels, withChatModel } from '../utils/chatModels.js';
+import { contextWindowForPanel } from '../utils/contextWindow.js';
 import { isDefaultNewChatName } from '../utils/chatAutoTitle.js';
 import { reportModelNotices } from '../utils/modelNotices.js';
 import TutorialMenu from './TutorialMenu.jsx';
@@ -160,6 +161,7 @@ export default function ChatPanel({
   onShowThinking,
   chatResponseStream,
   chatContextUsage,
+  chatContextWindow = null,
   setChatContextUsage,
   activeProject,
   isChatVisible,
@@ -1524,13 +1526,9 @@ export default function ChatPanel({
   // for, so it is labelled as its own thing rather than as the provider number.
   const isDerivedContext = isMeasuredContext && chatContextUsage?.source === 'state';
   // 0 means the window is unknown: the model is on "Auto" and its provider did
-  // not report one, so OpalaBot applies no limit of its own. A measurement
-  // carries the window it was taken against; without one the project's
-  // resolved window is used. Never a guessed size -- a battery drawn against an
-  // invented window reads as a real limit.
-  const numCtx = chatContextUsage
-    ? (chatContextUsage.contextWindow || 0)
-    : (parseInt(activeProject?.model_params?.num_ctx || activeProject?.agent_params?.max_context_tokens || activeProject?.effective_num_ctx || 0, 10) || 0);
+  // not report one, so OpalaBot applies no limit of its own. See
+  // utils/contextWindow.js for where the window comes from.
+  const numCtx = contextWindowForPanel(chatContextUsage, chatContextWindow, activeProject);
   const isWindowKnown = numCtx > 0;
   const historyTokens = chatMessages.reduce((acc, msg) => {
     const contentLen = msg.content?.length || 0;

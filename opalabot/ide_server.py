@@ -203,26 +203,52 @@ async def _chat_context_usage(store, project, chat_id: str) -> dict | None:
     Only the count in (3) is expensive (it tokenizes the whole saved history), so
     it runs off the event loop: this server shares one thread across every
     request, and a long chat's state is megabytes of JSON.
+
+    Whatever the source, ``context_window`` is the chat's window *now*
+    (`memgpt_runtime.chat_context_window`), not the one stored with the
+    measurement: the chat's model, the project's settings or the catalog entry
+    may have changed since, and records written while the window was unknown
+    carry none at all. A window that is unknown now is reported as absent.
     """
     from opalabot.token_usage import context_scope_key, get_context_usage
 
     usage = get_context_usage(
         context_scope_key(getattr(project, "project_path", "") or "", chat_id)
     )
-    if usage:
-        return usage
-    try:
-        stored = store.get_chat_context_usage(project.name, chat_id)
-    except Exception:
-        stored = None
-    if stored:
-        return stored
-
-    from opalabot.memgpt_runtime import derive_context_usage_from_state
-    try:
-        return await asyncio.to_thread(derive_context_usage_from_state, project, store)
-    except Exception:
+    if not usage:
+        try:
+            usage = store.get_chat_context_usage(project.name, chat_id)
+        except Exception:
+            usage = None
+    if not usage:
+        from opalabot.memgpt_runtime import derive_context_usage_from_state
+        try:
+            usage = await asyncio.to_thread(derive_context_usage_from_state, project, store)
+        except Exception:
+            usage = None
+    if not usage:
         return None
+    usage = dict(usage)
+    window = _chat_context_window(project)
+    if window > 0:
+        usage["context_window"] = window
+    else:
+        usage.pop("context_window", None)
+    return usage
+
+
+def _chat_context_window(project) -> int:
+    """The window *project*'s current chat runs against now (0: unknown).
+
+    Reported on its own next to the occupancy, so a chat with no measurement
+    yet still draws its battery against its own model's window rather than the
+    project default's.
+    """
+    from opalabot.memgpt_runtime import chat_context_window
+    try:
+        return chat_context_window(project)
+    except Exception:
+        return 0
 
 
 def _prefetch_local_ollama_model(model_id: str) -> None:
@@ -3937,6 +3963,35 @@ class AsyncHTTPServer:
                 "activity": activity,
                 "thought_windows": thought_windows,
                 "context_usage": context_usage,
+                "context_window": _chat_context_window(project),
+            }).encode(), "application/json")
+
+        elif path == '/api/chat/context-usage' and method == 'GET':
+            # The context indicator of one chat, without its transcript: what
+            # the panel re-reads when the chat's model, the project's settings
+            # or the model catalog change, so the battery follows the window the
+            # next turn will run against instead of waiting for that turn.
+            from opalabot.config import DEFAULT_DB_PATH
+            from opalabot.project import ChatNotFoundError, ProjectStore
+            store = ProjectStore(db_path=DEFAULT_DB_PATH)
+            project_name = query.get("project_name", [""])[0]
+            chat_id = query.get("chat_id", [""])[0]
+            if not project_name or not chat_id:
+                self.send_response(writer, 400, b'{"error":"project_name and chat_id required"}', "application/json")
+                return
+            try:
+                project = store.load(project_name, chat_id=chat_id)
+            except ChatNotFoundError as exc:
+                self.send_response(writer, 404, json.dumps({"error": str(exc)}).encode('utf-8'), "application/json")
+                return
+            if not project:
+                self.send_response(writer, 404, b'{"error":"project not found"}', "application/json")
+                return
+            chat_id = project.current_chat_id
+            self.send_response(writer, 200, json.dumps({
+                "chat_id": chat_id,
+                "context_usage": await _chat_context_usage(store, project, chat_id),
+                "context_window": _chat_context_window(project),
             }).encode(), "application/json")
 
         elif path == '/api/chat/thoughts' and method == 'GET':
@@ -4159,6 +4214,7 @@ class AsyncHTTPServer:
                 # carry the chat's measured occupancy: the tutorial chat holds a
                 # real conversation once the user asks follow-up questions there.
                 "context_usage": tutorial_context_usage,
+                "context_window": _chat_context_window(project),
             }, ensure_ascii=False).encode('utf-8'), "application/json")
 
         elif path == '/api/tutorial/topics' and method == 'GET':

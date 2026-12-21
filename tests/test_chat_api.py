@@ -406,6 +406,14 @@ async def test_chat_history_names_the_chat_it_answered_for(tmp_path, monkeypatch
     assert [m["content"] for m in data["history"]] == ["message in second"]
 
 
+def _catalog_windows(monkeypatch, windows: dict):
+    """Stand in for the model catalog: *windows* maps a model id to its num_ctx."""
+    from opalabot import config
+
+    monkeypatch.setattr(config, "model_num_ctx", lambda model: windows.get(str(model or "")))
+    monkeypatch.setattr(config, "auto_num_ctx", lambda *a, **k: (None, "unknown"))
+
+
 @pytest.mark.asyncio
 async def test_chat_history_serves_the_occupancy_stored_for_that_chat(tmp_path, monkeypatch):
     """Reopening a chat must report its measured window, not an empty one.
@@ -416,6 +424,7 @@ async def test_chat_history_serves_the_occupancy_stored_for_that_chat(tmp_path, 
     character estimate, showing a full battery for a nearly full window.
     """
     store, server, responses = _api_harness(tmp_path, monkeypatch)
+    _catalog_windows(monkeypatch, {"fake/model": 1_000_000})
     store.create("myproj", "plan", "fake/model", project_path=str(tmp_path / "project"))
     store.create_chat("myproj", "second", "Second Chat")
     store.save_chat_context_usage("myproj", "second", {
@@ -467,6 +476,91 @@ async def test_chat_history_reports_no_occupancy_for_an_unmeasured_chat(tmp_path
     status_code, data, _ = responses[0]
     assert status_code == 200
     assert data["context_usage"] is None
+
+
+@pytest.mark.asyncio
+async def test_chat_history_reports_the_chats_window_without_a_measurement(tmp_path, monkeypatch):
+    """A chat that never ran still has a window: its own model's, not the project's.
+
+    The panel otherwise fell back to the project's default model, which is not
+    the model a chat that picked its own runs on.
+    """
+    store, server, responses = _api_harness(tmp_path, monkeypatch)
+    _catalog_windows(monkeypatch, {"fake/model": 8_192, "fake/big": 1_000_000})
+    monkeypatch.setattr("opalabot.project._validated_chat_model", lambda role, model: str(model or ""))
+    store.create("myproj", "plan", "fake/model", project_path=str(tmp_path / "project"))
+    store.create_chat("myproj", "second", "Second Chat")
+    store.set_chat_model("myproj", "second", "model", "fake/big")
+
+    await server.route_api(
+        "GET",
+        "/api/chat/history",
+        {"project_name": ["myproj"], "chat_id": ["second"]},
+        {},
+        b"",
+        AsyncMock(),
+    )
+
+    status_code, data, _ = responses[0]
+    assert status_code == 200
+    assert data["context_usage"] is None
+    assert data["context_window"] == 1_000_000
+
+
+@pytest.mark.asyncio
+async def test_chat_context_usage_follows_an_edited_chat_model(tmp_path, monkeypatch):
+    """Issue #2: the counter must move when the model is edited, not on the next message."""
+    store, server, responses = _api_harness(tmp_path, monkeypatch)
+    _catalog_windows(monkeypatch, {"fake/model": 8_192, "fake/big": 1_000_000})
+    monkeypatch.setattr("opalabot.project._validated_chat_model", lambda role, model: str(model or ""))
+    store.create("myproj", "plan", "fake/model", project_path=str(tmp_path / "project"))
+    store.create_chat("myproj", "second", "Second Chat")
+    store.save_chat_context_usage("myproj", "second", {
+        "prompt_tokens": 2_473, "context_window": 8_192,
+    })
+
+    async def read_usage():
+        responses.clear()
+        await server.route_api(
+            "GET",
+            "/api/chat/context-usage",
+            {"project_name": ["myproj"], "chat_id": ["second"]},
+            {},
+            b"",
+            AsyncMock(),
+        )
+        status_code, data, _ = responses[0]
+        assert status_code == 200
+        assert data["chat_id"] == "second"
+        return data
+
+    before = await read_usage()
+    assert before["context_usage"]["context_window"] == 8_192
+    assert before["context_window"] == 8_192
+
+    store.set_chat_model("myproj", "second", "model", "fake/big")
+
+    after = await read_usage()
+    assert after["context_usage"]["prompt_tokens"] == 2_473
+    assert after["context_usage"]["context_window"] == 1_000_000
+    assert after["context_window"] == 1_000_000
+
+
+@pytest.mark.asyncio
+async def test_chat_context_usage_rejects_an_unknown_chat(tmp_path, monkeypatch):
+    store, server, responses = _api_harness(tmp_path, monkeypatch)
+    store.create("myproj", "plan", "fake/model", project_path=str(tmp_path / "project"))
+
+    await server.route_api(
+        "GET",
+        "/api/chat/context-usage",
+        {"project_name": ["myproj"], "chat_id": ["missing"]},
+        {},
+        b"",
+        AsyncMock(),
+    )
+
+    assert responses[0][0] == 404
 
 
 @pytest.mark.asyncio

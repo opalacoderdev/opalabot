@@ -1472,21 +1472,59 @@ def derive_context_usage_from_state(project, store) -> dict | None:
     if tokens <= 0:
         return None
 
-    from .config import resolve_effective_num_ctx
-
     record = {
         "prompt_tokens": tokens,
         "completion_tokens": 0,
         "total_tokens": tokens,
         "source": "state",
     }
-    try:
-        window = int(resolve_effective_num_ctx("memgpt", project_model) or 0)
-    except Exception:
-        window = 0
+    window = chat_context_window(project)
     if window > 0:
         record["context_window"] = window
     return record
+
+
+def chat_context_window(project) -> int:
+    """The window *project*'s current chat runs against now, or 0 when unknown.
+
+    It is the number the context indicator draws its battery against, so it
+    follows what the next turn's orchestrator will evict against
+    (``build_chat_orchestrator``): the project's ``max_context_tokens`` agent
+    override, else the effective ``num_ctx`` of the chat's orchestrator model --
+    the project's explicit override, the model's catalog entry, or its "Auto"
+    window. It is resolved from the configuration as it stands, never taken
+    from a stored measurement: the chat's model, the project's settings or the
+    catalog entry may have changed since that measurement, and the battery
+    would keep drawing a window the chat no longer has.
+
+    Everything is read from *project* itself, not from the project session the
+    file tools are bound to, which belongs to whichever project ran last.
+    "Auto" reads only a window the provider already reported
+    (``allow_network=False``): opening a chat must not wait on a provider, and
+    the first turn records the discovered window in the catalog.
+    """
+    from .config import resolve_display_num_ctx
+
+    params = dict(getattr(project, "model_params", None) or {})
+    try:
+        override = int(params.get("max_context_tokens") or 0)
+    except (TypeError, ValueError):
+        override = 0
+    if override > 0:
+        return override
+
+    model = get_agent_model(
+        "memgpt",
+        get_agent_model("chat_agent", _session_main_model(project), purpose="the chat agent"),
+        purpose="the chat agent",
+    )
+    try:
+        window = int(resolve_display_num_ctx(
+            model, params, getattr(project, "api_base", None) or None,
+        ) or 0)
+    except Exception:
+        window = 0
+    return max(0, window)
 
 
 _PROGRESS_FENCE_RE = re.compile(r"\A\s*```opalabot-progress\n.*?\n```\s*", re.DOTALL)
