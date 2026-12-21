@@ -1,5 +1,5 @@
 import { useRef, useState, useCallback, useLayoutEffect, useEffect, useMemo } from 'react';
-import { MessageSquare, Cpu, HelpCircle, Check, X, ArrowRight, Eraser, Globe, Settings, Settings2, Plus, Trash2, Search, Paperclip, FileText, ZoomIn, ZoomOut, Download, Printer, GitBranch, RefreshCw, Pencil, Sparkles, MoreHorizontal, AlertTriangle, Clock, Activity, Zap, ChevronDown, Mic, Square, Brain, SlidersHorizontal, Minimize2, Maximize2 } from 'lucide-react';
+import { MessageSquare, Cpu, HelpCircle, Check, X, ArrowRight, Eraser, Globe, Settings, Settings2, Plus, Trash2, Search, Paperclip, FileText, ZoomIn, ZoomOut, Download, Printer, GitBranch, RefreshCw, Pencil, Sparkles, MoreHorizontal, AlertTriangle, Clock, Activity, Zap, ChevronDown, Mic, Square, Brain, SlidersHorizontal, Minimize2, Maximize2, Wrench, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useCustomDialog } from './modals/CustomDialogProvider';
 import { FormattedMessage } from '../utils/formatMessage';
@@ -131,6 +131,70 @@ function ProviderWaitNotice({ wait, t }) {
   );
 }
 
+// What the running turn is doing now, under the agent's header (issue #3): the
+// operation the Output panel logs, in the terminal's words
+// (utils/turnActivity.js), with how long it has been going on.
+const TURN_ACTIVITY_ICONS = {
+  waiting: Clock,
+  thinking: Brain,
+  writing: Pencil,
+  tool: Wrench,
+  compacting: Minimize2,
+  team: Users,
+};
+
+function TurnActivityLine({ activity, t }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [activity.since]);
+  const Icon = TURN_ACTIVITY_ICONS[activity.kind] || Activity;
+  const label = activity.kind === 'tool'
+    ? t('chatPanel.turnActivity.tool', 'Running {{tool}}', { tool: activity.tool })
+    : activity.kind === 'team'
+      ? t('chatPanel.turnActivity.team', 'Team at work: {{title}}', { title: activity.title })
+      : t(`chatPanel.turnActivity.${activity.kind}`);
+  const elapsed = formatWaitDuration((now - activity.since) / 1000);
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="chat-turn-activity"
+      data-activity={activity.kind}
+      title={activity.summary ? `${label} (${activity.summary})` : label}
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: '6px',
+        minWidth: 0,
+        fontSize: '12px',
+        color: 'var(--vscode-descriptionForeground)',
+      }}
+    >
+      <Icon size={13} aria-hidden="true" style={{ flexShrink: 0 }} />
+      <span style={{ flexShrink: 0 }}>{label}</span>
+      {activity.summary && (
+        <code
+          style={{
+            minWidth: 0,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+            fontFamily: 'var(--vscode-editor-font-family, monospace)',
+            fontSize: '11px',
+            opacity: 0.85,
+          }}
+        >
+          {activity.summary}
+        </code>
+      )}
+      <span style={{ flexShrink: 0, opacity: 0.75 }}>· {elapsed}</span>
+    </div>
+  );
+}
+
 export default function ChatPanel({
   isTutorialChat = false,
   tutorialTopics = [],
@@ -144,6 +208,7 @@ export default function ChatPanel({
   // False while the running turn belongs to another chat than this one.
   isLiveTurnOnScreen = true,
   agentStepInfo = { step: 0, maxSteps: null },
+  turnActivity = null,
   // The live agent panel and the turn's teams (PROJECT_DESIGN 2.35).
   agentActivity = null,
   teams = null,
@@ -3149,7 +3214,11 @@ export default function ChatPanel({
                 </span>
               </span>
             </div>
-            {providerWait && <ProviderWaitNotice wait={providerWait} t={t} />}
+            {/* The provider-wait notice already says the model is not
+                answering, and for how long: the line would only repeat it. */}
+            {providerWait
+              ? <ProviderWaitNotice wait={providerWait} t={t} />
+              : turnActivity && <TurnActivityLine activity={turnActivity} t={t} />}
             <div className="vscode-chat-msg-content">
               {(chatThoughtStream && !hideThink) ? (
                 <details open style={{ margin: '8px 0', border: '1px solid var(--vscode-widget-border, #3c3c3c)', borderRadius: '4px', background: 'var(--titlebar-bg, #252526)' }}>

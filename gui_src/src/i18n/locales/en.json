@@ -646,7 +646,15 @@
     "reasoningEffortMax": "Max",
     "reasoningEffortMaxDesc": "Maximum reasoning the model allows",
     "reasoningEffortNotAccepted": "Not accepted by this chat's model. Pick another level.",
-    "reasoningEffortNotAcceptedTooltip": "This chat's reasoning effort ({{level}}) is not accepted by its model, so the next message will fail. Accepted: {{levels}}."
+    "reasoningEffortNotAcceptedTooltip": "This chat's reasoning effort ({{level}}) is not accepted by its model, so the next message will fail. Accepted: {{levels}}.",
+    "turnActivity": {
+      "waiting": "Waiting for the model",
+      "thinking": "Thinking",
+      "writing": "Writing",
+      "tool": "Running {{tool}}",
+      "compacting": "Compacting the context",
+      "team": "Team at work: {{title}}"
+    }
   },
   "chatSidebar": {
     "newChat": "New Chat",

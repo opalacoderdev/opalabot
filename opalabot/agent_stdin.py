@@ -2032,7 +2032,14 @@ def wrap_tool(original_tool):
             raise TypeError("wrapped_run expects a Pydantic BaseModel as its first argument or 'input' keyword argument.")
             
         dump_kwargs = input_data.model_dump()
-        print_event("tool_call", {"tool": name, "arguments": dump_kwargs})
+        # `summary` is the short description of the call the terminal prints
+        # (`cli_render._on_tool_call`), so the window's chat can say what is
+        # running in the same words instead of the raw arguments.
+        print_event("tool_call", {
+            "tool": name,
+            "arguments": dump_kwargs,
+            "summary": _compact_tool_argument_summary(dump_kwargs),
+        })
         
         # Repeated-call loop breaking lives in the agent blocks themselves
         # (`loop_detection` / `loop_detection_limit`), so it covers workers too --

@@ -135,6 +135,7 @@ import { useCustomDialog } from './components/modals/CustomDialogProvider';
 import EditModelsModal from './components/modals/EditModelsModal';
 import { chatsUsingModel, resolveChatModels, withChatModel } from './utils/chatModels.js';
 import { contextWindowConfigKey } from './utils/contextWindow.js';
+import { createTurnActivity, nextTurnActivity } from './utils/turnActivity.js';
 import {
   applyAutoTitleResult,
   shouldAutoTitleAfterUserMessage,
@@ -552,6 +553,9 @@ export default function App() {
   const [queuedMessages, setQueuedMessages] = useState([]);
   const [isInterruptPending, setIsInterruptPending] = useState(false);
   const [agentStepInfo, setAgentStepInfo] = useState({ step: 0, maxSteps: null });
+  // What the running turn is doing now (utils/turnActivity.js), shown under
+  // the agent's header in the chat: the operation the Output panel logs.
+  const [turnActivity, setTurnActivity] = useState(() => createTurnActivity());
   // The live agent panel and the turn's teams (PROJECT_DESIGN 2.35).
   const [agentActivity, setAgentActivity] = useState(createAgentActivity);
   const [teams, setTeams] = useState(createTeams);
@@ -4301,6 +4305,14 @@ export default function App() {
 
   const handleAgentEvent = (eventObj) => {
     const { event, ...data } = eventObj;
+    // An unchanged state is returned as is, so the per-token events cost no
+    // render here.
+    setTurnActivity(prev => nextTurnActivity(
+      prev,
+      event,
+      event === 'stream_chunk' ? { content: sanitizeVisibleStreamChunk(data.content) } : data,
+      Date.now(),
+    ));
     switch (event) {
       case 'server_ready': addLog('info', t('app.agentReady'), data.agent); break;
       case 'agent_started':
@@ -6505,6 +6517,7 @@ export default function App() {
               isAgentRunning={isAgentRunning}
               isLiveTurnOnScreen={isLiveTurnOnScreen}
               agentStepInfo={agentStepInfo}
+              turnActivity={turnActivity}
               agentActivity={agentActivity}
               teams={teams}
               onEndTeam={handleEndTeam}
@@ -6657,6 +6670,7 @@ export default function App() {
               isAgentRunning={isAgentRunning}
               isLiveTurnOnScreen={isLiveTurnOnScreen}
               agentStepInfo={agentStepInfo}
+              turnActivity={turnActivity}
               agentActivity={agentActivity}
               teams={teams}
               onEndTeam={handleEndTeam}

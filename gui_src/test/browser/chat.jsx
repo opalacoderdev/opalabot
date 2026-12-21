@@ -11,7 +11,8 @@
 // under test is what the panel does with either answer — whether a refused
 // edit keeps its text and says why, and whether the keys do what they promise.
 // `window.__turn` likewise stands in for the run stream, so the suite can check
-// where the history scrolls while a reply arrives.
+// where the history scrolls while a reply arrives, and what the line under the
+// agent's header says while the turn works.
 // ─────────────────────────────────────────────────────────────────────────────
 
 import React, { useRef, useState } from 'react';
@@ -20,6 +21,7 @@ import { createRoot } from 'react-dom/client';
 import '../../src/i18n/index.js';
 import '../../src/index.css';
 import ChatPanel from '../../src/components/ChatPanel.jsx';
+import { createTurnActivity, nextTurnActivity } from '../../src/utils/turnActivity.js';
 import { CustomDialogProvider } from '../../src/components/modals/CustomDialogProvider.jsx';
 
 // The `/` completion menu's catalog, in the shape `list_slash_commands` returns.
@@ -67,6 +69,7 @@ function Host() {
   const [isAgentRunning, setIsAgentRunning] = useState(false);
   const [chatThoughtStream, setChatThoughtStream] = useState('');
   const [chatResponseStream, setChatResponseStream] = useState('');
+  const [turnActivity, setTurnActivity] = useState(() => createTurnActivity());
   const chatEndRef = useRef(null);
   window.__composerText = () => chatInput;
   // Plays App.jsx's part in a turn, so the browser suite can watch where the
@@ -76,6 +79,8 @@ function Host() {
     setRunning: setIsAgentRunning,
     setThoughts: setChatThoughtStream,
     setResponse: setChatResponseStream,
+    // A run event, through the same reducer App.jsx applies to the stream.
+    event: (name, data = {}) => setTurnActivity(prev => nextTurnActivity(prev, name, data, Date.now())),
   };
   window.__sentFromComposer = window.__sentFromComposer || [];
   // Commands the panel asked App.jsx to run in their own window.
@@ -102,6 +107,7 @@ function Host() {
       isAgentRunning={isAgentRunning}
       chatThoughtStream={chatThoughtStream}
       chatResponseStream={chatResponseStream}
+      turnActivity={turnActivity}
       heartbeatMode={heartbeatMode}
       setHeartbeatMode={setHeartbeatMode}
       chatContextUsage={chatContextUsage}

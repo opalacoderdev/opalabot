@@ -1234,6 +1234,77 @@ async def check_chat_reply_scroll(page: Page, check: Checks) -> None:
     await page.js(f"{CHAT_HISTORY_JS}.style.zoom = ''")
 
 
+TURN_ACTIVITY_JS = "document.querySelector('.chat-turn-activity')"
+
+
+async def check_chat_turn_activity(page: Page, check: Checks) -> None:
+    """While the agent works, the chat says what it is doing (issue #3).
+
+    The operation used to be visible only in the Output panel. What needs a
+    browser is that the line is laid out inside the live turn: a long command
+    is cut with an ellipsis instead of widening the panel, and the clock moves.
+    """
+    base = page.url.split(HARNESS_PATH)[0]
+    await page.cmd("Page.navigate", {"url": f"{base}{CHAT_PATH}"})
+    if not await wait_js(page, "!!window.__ready && !!window.__turn && !!window.__turn.event", timeout=30):
+        check("chat harness loads", False, "the turn controls never appeared")
+        return
+
+    async def line():
+        return await page.js(f"""(() => {{
+            const el = {TURN_ACTIVITY_JS};
+            if (!el) return null;
+            const history = {CHAT_HISTORY_JS}.getBoundingClientRect();
+            const box = el.getBoundingClientRect();
+            const code = el.querySelector('code');
+            return {{
+                kind: el.dataset.activity,
+                text: el.textContent,
+                right: box.right, historyRight: history.right,
+                cut: code ? code.scrollWidth > code.clientWidth : false,
+            }};
+        }})()""")
+
+    await page.js("window.__turn.setRunning(true); window.__turn.event('agent_started')")
+    await asyncio.sleep(SETTLE)
+    now = await line()
+    # The kind, not the words: the browser's language picks the translation.
+    check("a turn that just started waits for the model",
+          now is not None and now["kind"] == "waiting", f"line={now}")
+
+    await page.js("window.__turn.event('tool_call', "
+                  "{tool: 'read_content_pos', summary: 'path=livrov1/cap1.tex'})")
+    await asyncio.sleep(SETTLE)
+    now = await line()
+    check("a tool call names the tool and its file",
+          now is not None and now["kind"] == "tool" and "read_content_pos" in now["text"]
+          and "path=livrov1/cap1.tex" in now["text"], f"line={now}")
+
+    before = now["text"] if now else ""
+    await asyncio.sleep(2.2)
+    now = await line()
+    check("the operation's clock moves", now is not None and now["text"] != before,
+          f"before={before!r} after={now}")
+
+    long_command = "command=" + "powershell -Command " + "x" * 400
+    await page.js(f"window.__turn.event('tool_call', {{tool: 'run_command', summary: {json.dumps(long_command)}}})")
+    await asyncio.sleep(SETTLE)
+    now = await line()
+    check("a long command is cut inside the panel, not widening it",
+          now is not None and now["cut"] and now["right"] <= now["historyRight"] + 1, f"line={now}")
+
+    await page.js("window.__turn.event('tool_result', {tool: 'run_command'});"
+                  " window.__turn.event('tool_result', {tool: 'read_content_pos'})")
+    await asyncio.sleep(SETTLE)
+    now = await line()
+    check("the results hand the turn back to the model",
+          now is not None and now["kind"] == "waiting", f"line={now}")
+
+    await page.js("window.__turn.setRunning(false)")
+    await asyncio.sleep(SETTLE)
+    check("the line goes away with the turn", await line() is None)
+
+
 async def check_editor_file_switch(page: Page, check: Checks) -> None:
     """Monaco shows the file the tab names, even when the switch keeps focus.
 
@@ -1524,6 +1595,7 @@ SUITE = (
     check_chat_message_edit,
     check_chat_reply_scroll,
     check_chat_slash_menu,
+    check_chat_turn_activity,
     check_editor_file_switch,
 )
 

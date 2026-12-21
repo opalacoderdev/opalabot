@@ -1705,3 +1705,29 @@ def test_uncataloged_model_is_not_blamed_for_unrelated_errors(monkeypatch):
     set_lang("en")
     msg = _friendly_llm_error(Exception("RateLimitError: 429 rate limit"), project)
     assert "not registered" not in msg
+
+
+@pytest.mark.asyncio
+async def test_a_tool_call_event_carries_the_argument_summary(monkeypatch):
+    """Issue #3: the chat shows the operation running, as the terminal does.
+
+    The summary comes from the backend so the window and the CLI describe a
+    call the same way (`_compact_tool_argument_summary`), instead of the window
+    printing the raw JSON the Output panel shows.
+    """
+    import opalabot.agent_stdin as stdin_mod
+
+    events = []
+    monkeypatch.setattr(stdin_mod, "print_event", lambda event, data: events.append((event, data)))
+
+    def read_content_pos(path: str, start_pos: int, end_pos: int) -> str:
+        """Read part of a file."""
+        return "text"
+
+    wrapped = wrap_tool(read_content_pos)
+    await wrapped.run(wrapped.input_schema()(path="livrov1/cap1.tex", start_pos=30, end_pos=88))
+
+    call = next(data for event, data in events if event == "tool_call")
+    assert call["tool"] == "read_content_pos"
+    assert call["arguments"] == {"path": "livrov1/cap1.tex", "start_pos": 30, "end_pos": 88}
+    assert call["summary"] == "path=livrov1/cap1.tex"
