@@ -44,6 +44,22 @@ def _english_backend_messages():
 
 
 @pytest.fixture(autouse=True)
+def _no_recorded_orchestrator_tools():
+    """Start and end every test with no main-agent toolset recorded.
+
+    Building a chat orchestrator records the tools it holds
+    (`tools.set_orchestrator_tools`), and recovery advice names only those. A
+    test that built one with a few tool groups left every later test receiving
+    advice for that model, so assertions on the advice passed or failed by order.
+    """
+    from opalabot import tools
+
+    tools.set_orchestrator_tools(None, planning=False)
+    yield
+    tools.set_orchestrator_tools(None, planning=False)
+
+
+@pytest.fixture(autouse=True)
 def _isolated_sandbox_config(monkeypatch, tmp_path_factory):
     """Read the Docker sandbox settings from an empty home in every test.
 

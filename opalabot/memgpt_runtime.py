@@ -382,8 +382,8 @@ def _current_date_instruction(now: datetime | None = None) -> str:
         "claim that a current, recent, or future-dated event did not happen without first "
         "checking the web.\n"
         "Scope: search public/external knowledge only. Questions about this workspace go to "
-        "the project read tools, and anything that depends on the user's preference goes to "
-        "ask_question. Stop at the first results good enough to answer.\n"
+        "the project's files, and anything that depends on the user's preference is a question "
+        "for the user. Stop at the first results good enough to answer.\n"
         "Citations: when listing news or presenting facts retrieved via web_search, include "
         "a concise, uncluttered source reference for each item using a compact inline Markdown "
         "link with the outlet or domain name (e.g., `([Reuters](https://...))` or "
@@ -483,8 +483,7 @@ def _skill_catalog(skills: list[dict], project_model: str | None,
         "## Helpers (delegate with run_skill)\n"
         "Each helper is an ephemeral agent that does an auxiliary job and returns data; it never "
         "changes project files. Its model is shown, and whether that model can see images: send "
-        "image work only to a helper with `vision: yes`, or look at the image yourself with "
-        "`analyze_image`.\n"
+        "image work only to a helper with `vision: yes`.\n"
         + ("\n".join(helpers) if helpers else "(none active)"),
         "## Skills you carry out yourself (load with load_skill)\n"
         "`load_skill(name)` returns the skill's instructions; you then do the work with your own tools.\n"
@@ -579,7 +578,7 @@ def build_run_skill_tool(
             "reading or summarising a long document, extracting parts of a file, condensing a log, researching the web. "
             "The helper is an ephemeral agent that returns data and never changes project files; you act on what it returns. "
             "Pass the helper's name and a context string with everything it needs (paths, the exact question, the format to return). "
-            "DO NOT call run_skill on broad, generic, or open-ended user requests before asking the user for their focus via ask_question. "
+            "DO NOT call run_skill on broad, generic, or open-ended user requests before asking the user for their focus. "
             "CRITICAL: Only names listed under 'Helpers' are accepted. A skill listed for load_skill is carried out by you, not delegated."
         ),
     )
@@ -1605,7 +1604,7 @@ def _chat_orchestrator_body(project_path: str) -> str:
         "6. Skills come in two kinds, listed below. A skill under 'Skills you carry out yourself' is loaded with load_skill and then done by you. A helper under 'Helpers' is an ephemeral agent you call with run_skill for an auxiliary job -- reading or summarising a long document, extracting, condensing a log, researching the web; it returns data and never changes project files. CRITICAL: use only names printed in those lists. NEVER invent skill names like 'search_files', 'list_files', 'modify_file', or 'run_cmd'.\n"
         "7. AFTER a helper finishes, you receive its report and, when any of its tool calls failed, the runtime's list of those failures and what the helper did next. The report says what the helper achieved; weigh the failures against it, and check anything you will act on. If the job was NOT done, you MAY call run_skill again with a revised context unless a loop breaker tells you to stop.\n"
         "8. Every invocation of run_skill spawns a completely stateless, ephemeral helper with no memory of prior runs. Provide all instructions and details in a single run_skill call.\n"
-        "9. To edit a large file (more than ~100-200 lines), never rewrite it whole with write_file: output limits truncate the tool call. Locate the passage with search_code, then use edit_file, replace_content_range, write_content_pos, or a small Python search-and-replace script run with run_python_script.\n"
+        "9. To edit a large file (more than ~100-200 lines), never rewrite it whole with write_file: output limits truncate the tool call. Locate the passage with search_code, then change it with edit_file; use replace_content_range only for whole blocks whose lines you have just read, write_content_pos to insert, or a small Python search-and-replace script run with run_python_script for bulk changes.\n"
         "10. For large structured data or log files (.jsonl, .csv, .tsv, .log), delegate to a data/log helper if one is listed. If none is, never attempt whole-file read_file; sample with read_content_pos or run a short streaming Python script yourself.\n"
         "NEVER assume something didn't happen without first searching the web using the web_search tool.\n"
         "CRITICAL: If you use a <think> block to plan your actions, continue until you either make a native tool call or provide a non-empty final text response.\n\n"
@@ -1892,6 +1891,9 @@ def desktop_workspace_block(held: set[str] | None = None) -> str:
         held = set(GUI_ONLY_TOOLS)
         held |= {str(getattr(tool, "name", "")) for tool in get_workspace_action_tools()}
     parts = [f"- {line}" for tool, line in _DESKTOP_WORKSPACE_PARTS if tool in held]
+    # Name read_file only to an agent that holds it (PROJECT_DESIGN 2.6).
+    reading = (" — `read_file` does that without moving the user's view —"
+               if held is None or "read_file" in held else "")
     return (
         "\n## The IDE you work in\n"
         "You run inside the OpalaBot desktop IDE, and the user is watching the same window while "
@@ -1900,8 +1902,8 @@ def desktop_workspace_block(held: set[str] | None = None) -> str:
         "Use the window the way a colleague at the user's screen would: when you finish changing "
         "a file the user will want to look at, open it focused at the line that matters, or "
         "reveal that line in the PDF when the typeset result is what they care about. Do not "
-        "hop between tabs as a way of reading — `read_file` does that without moving the user's "
-        "view — and close only tabs you opened or were asked to close. The layout is the user's "
+        f"hop between tabs as a way of reading{reading} and close only tabs you opened or were "
+        "asked to close. The layout is the user's "
         "choice: change it only when they ask or when what you are showing cannot be seen in the "
         "current one.\n"
     )
@@ -2038,10 +2040,9 @@ def build_chat_orchestrator(project, store=None) -> MemGPTAgentBlock:
     # `is_safe=False`, so plan mode still blocks them and edit mode still asks
     # the user.
     #
-    # Recovery advice in tools.py branches on whether the caller can run
-    # commands (PROJECT_DESIGN 2.6): the main agent can in every mode but plan.
-    from .tools import set_orchestrator_terminal_access, get_workspace_action_tools
-    set_orchestrator_terminal_access(project.mode != "plan")
+    # Recovery advice in tools.py names only the routes the main agent holds
+    # (PROJECT_DESIGN 2.6); `available_tools` below records them each turn.
+    from .tools import set_orchestrator_tools, get_workspace_action_tools
     orchestrator_tools.extend(
         wrap_tool(tool) for tool in get_workspace_action_tools()
     )
@@ -2231,8 +2232,11 @@ def build_chat_orchestrator(project, store=None) -> MemGPTAgentBlock:
             memgpt.system_prompt = chat_orchestrator_system_prompt(project, store)
             prompt_mode = mode
         planning = mode == "plan"
-        set_orchestrator_terminal_access(not planning)
-        return planning_tools if planning else execution_tools
+        held = planning_tools if planning else execution_tools
+        set_orchestrator_tools(
+            (str(getattr(tool, "name", "")) for tool in held), planning=planning
+        )
+        return held
 
     memgpt.tools_provider = available_tools
     memgpt.tools = list(available_tools())

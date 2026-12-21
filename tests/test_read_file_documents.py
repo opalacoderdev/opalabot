@@ -153,7 +153,7 @@ def test_oversized_extracted_text_routes_a_delegate_orchestrator_to_document_pag
     target = _make_xlsx(tmp_path / "big.xlsx",
                         rows=[[f"row {i}", "x" * 60] for i in range(4000)])
     _prepare(monkeypatch, target, num_ctx=8000, used=7000)
-    monkeypatch.setattr(tools, "_ORCHESTRATOR_HAS_TERMINAL", False)
+    monkeypatch.setattr(tools, "_ORCHESTRATOR_PLANNING", True)
 
     with pytest.raises(ValueError) as excinfo:
         _read_file(str(target))
@@ -215,7 +215,7 @@ def test_the_main_agent_in_plan_mode_is_sent_to_the_user(tmp_path, monkeypatch):
     target = tmp_path / "old.xls"
     target.write_bytes(b"\xd0\xcf\x11\xe0\x00\x00legacy OLE2 payload")
     _prepare(monkeypatch, target)
-    monkeypatch.setattr(tools, "_ORCHESTRATOR_HAS_TERMINAL", False)
+    monkeypatch.setattr(tools, "_ORCHESTRATOR_PLANNING", True)
 
     with pytest.raises(ValueError) as excinfo:
         _read_file(str(target))
@@ -265,9 +265,9 @@ def test_a_missing_file_points_a_direct_caller_at_write_file(tmp_path, monkeypat
 
 
 def test_a_missing_file_sends_the_main_agent_to_write_file(tmp_path, monkeypatch):
-    """Outside plan mode the main agent holds write_file under every policy."""
+    """Outside plan mode, a main agent holding write_file is sent to it."""
     target = _prepare_missing(monkeypatch, tmp_path)
-    monkeypatch.setattr(tools, "_ORCHESTRATOR_HAS_TERMINAL", True)
+    monkeypatch.setattr(tools, "_ORCHESTRATOR_PLANNING", False)
 
     with pytest.raises(ValueError) as excinfo:
         _read_file(str(target))
@@ -284,7 +284,7 @@ def test_a_missing_file_sends_the_main_agent_to_write_file(tmp_path, monkeypatch
 def test_a_missing_file_in_plan_mode_names_only_create_plan(tmp_path, monkeypatch):
     target = _prepare_missing(monkeypatch, tmp_path)
     tools._PROJECT_SESSION.mode = "plan"
-    monkeypatch.setattr(tools, "_ORCHESTRATOR_HAS_TERMINAL", False)
+    monkeypatch.setattr(tools, "_ORCHESTRATOR_PLANNING", True)
 
     with pytest.raises(ValueError) as excinfo:
         _read_file(str(target))
@@ -297,7 +297,7 @@ def test_a_missing_file_in_plan_mode_names_only_create_plan(tmp_path, monkeypatc
 def test_a_missing_file_tells_a_helper_where_it_may_write(tmp_path, monkeypatch):
     """A helper writes only its scratch area; a project file goes in its report."""
     target = _prepare_missing(monkeypatch, tmp_path)
-    monkeypatch.setattr(tools, "_ORCHESTRATOR_HAS_TERMINAL", False)
+    monkeypatch.setattr(tools, "_ORCHESTRATOR_PLANNING", True)
     tools.set_worker_context(True)
     try:
         with pytest.raises(ValueError) as excinfo:
@@ -399,3 +399,64 @@ def test_kwargs_and_model_are_resolved_from_the_same_answer(monkeypatch):
                         lambda name: seen.append(name) or real(name))
     config.get_agent_llm_kwargs("worker")
     assert seen == ["worker"]
+
+
+# --- advice follows the model's tool groups, not only the mode -----------------
+# A model starts with the command tools and no file tools
+# (prompt_profiles.DEFAULT_FEATURES). Recorded: gpt-oss without the "write" group
+# was told "use 'write_file'", a tool it did not have, after a shell write had
+# silently failed.
+
+def _main_agent_holding(monkeypatch, *names):
+    monkeypatch.setattr(tools, "_ORCHESTRATOR_TOOLS", frozenset(names))
+    monkeypatch.setattr(tools, "_ORCHESTRATOR_PLANNING", False)
+
+
+def test_a_missing_file_sends_a_model_without_write_file_to_run_command(tmp_path, monkeypatch):
+    target = _prepare_missing(monkeypatch, tmp_path)
+    _main_agent_holding(monkeypatch, "read_file", "run_command")
+
+    with pytest.raises(ValueError) as excinfo:
+        _read_file(str(target))
+    message = str(excinfo.value)
+    assert "create it with run_command" in message
+    assert "read the file back" in message
+    assert "use 'write_file'" not in message
+
+
+def test_a_missing_file_without_any_writing_tool_says_to_tell_the_user(tmp_path, monkeypatch):
+    target = _prepare_missing(monkeypatch, tmp_path)
+    _main_agent_holding(monkeypatch, "read_file")
+
+    with pytest.raises(ValueError) as excinfo:
+        _read_file(str(target))
+    message = str(excinfo.value)
+    assert "no tool that creates files" in message
+    assert "Write and edit files" in message and "Run commands" in message
+    assert "use 'write_file'" not in message and "with run_command" not in message
+
+
+def test_a_non_text_file_without_commands_outside_plan_mode_names_the_feature(tmp_path, monkeypatch):
+    target = tmp_path / "old.xls"
+    target.write_bytes(b"\xd0\xcf\x11\xe0\x00\x00legacy OLE2 payload")
+    _prepare(monkeypatch, target)
+    _main_agent_holding(monkeypatch, "read_file")
+
+    with pytest.raises(ValueError) as excinfo:
+        _read_file(str(target))
+    message = str(excinfo.value)
+    assert "Run commands" in message
+    assert "plan mode" not in message
+    assert "You have run_command" not in message
+
+
+def test_the_recorded_tools_decide_whether_the_main_agent_has_a_terminal(monkeypatch):
+    _main_agent_holding(monkeypatch, "read_file")
+    assert not tools.caller_has_terminal()
+    _main_agent_holding(monkeypatch, "run_command")
+    assert tools.caller_has_terminal()
+    tools.set_orchestrator_tools(["run_command"], planning=True)
+    try:
+        assert not tools.caller_has_terminal()
+    finally:
+        tools.set_orchestrator_tools(None, planning=False)

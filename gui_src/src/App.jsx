@@ -449,6 +449,10 @@ export default function App() {
   // Project-relative paths an agent turn changed and the user has not opened
   // since, from `checkpoint_finalized.changed_files`.
   const [agentChangedFiles, setAgentChangedFiles] = useState(() => new Set());
+  // Open files found missing on disk (markerPathKey). Their tabs keep the text
+  // they had, marked, and saving one asks before creating the file again.
+  const [deletedOnDiskFiles, setDeletedOnDiskFiles] = useState(() => new Set());
+  const deletedOnDiskFilesRef = useRef(deletedOnDiskFiles);
   const [rightClickedNode, setRightClickedNode] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -1195,6 +1199,13 @@ export default function App() {
       || uri === monaco.Uri.parse(`modified-${scoped}`).toString();
   };
 
+  // The focused tab's text. Every change to the focused pane's model reaches
+  // `fileContentRef` as it happens (onDidChangeModelContent), so a model that
+  // differs from the ref has not yet been given a buffer set from outside the
+  // editor — an agent write, a reload — and the ref is the newer of the two.
+  // Reading the model then took the old text on screen for the user's unsaved
+  // edits: the next agent write raised a conflict nobody had caused, and a
+  // save wrote the old text back over the agent's file.
   function getCurrentTextFileContent() {
     const layout = editorLayoutRef.current;
     const focused = focusedGroup(layout);
@@ -1203,7 +1214,7 @@ export default function App() {
       const model = editorRef.current?.getModel?.();
       if (editorModelShowsFile(model, focused.id, filePath)) {
         const editorValue = model.getValue();
-        if (typeof editorValue === 'string') return editorValue;
+        if (typeof editorValue === 'string' && editorValue === fileContentRef.current) return editorValue;
       }
     }
     return fileContentRef.current;
@@ -1261,26 +1272,70 @@ export default function App() {
     changeEditorLayout(state => focusEditorGroupState(state, groupId));
   };
 
-  async function refreshSelectedFileFromDiskIfUnmodified() {
-    if (!activeProject?.project_path || !selectedFile) return;
-    if (isBinaryEditorFile(selectedFile)) return;
-    if (editorRef.current?.hasTextFocus?.()) return;
-    if (Date.now() - lastEditorInputAtRef.current < 1500) return;
-    const lastDiskContent = diskFileContentsRef.current[selectedFile];
-    if (lastDiskContent === undefined || fileContentRef.current !== lastDiskContent) return;
-    try {
-      const res = await fetch(`/api/file/read?projectPath=${encodeURIComponent(activeProject.project_path)}&filePath=${encodeURIComponent(selectedFile)}&t=${Date.now()}`);
-      if (!res.ok) return;
-      const data = await res.json();
-      if (data.content === lastDiskContent) return;
-      diskFileContentsRef.current[selectedFile] = data.content;
-      setFileContent(data.content);
-      setFileContents(prev => ({ ...prev, [selectedFile]: data.content }));
-      setOriginalFileContents(prev => ({ ...prev, [selectedFile]: data.content }));
-      addLog('info', t('app.reloadedFromDisk', { path: selectedFile }));
-    } catch {
-      // Ignore transient file reads; the next refresh/focus will try again.
+  // A file an open tab names went missing from disk, or came back.
+  function markDeletedOnDisk(filePath, deleted) {
+    const key = markerPathKey(filePath);
+    const current = deletedOnDiskFilesRef.current;
+    if (current.has(key) === deleted) return;
+    const next = new Set(current);
+    if (deleted) next.add(key);
+    else next.delete(key);
+    deletedOnDiskFilesRef.current = next;
+    setDeletedOnDiskFiles(next);
+    if (deleted) {
+      addLog('warning', t('app.deletedOnDisk', {
+        path: filePath,
+        defaultValue: '{{path}} was deleted on disk. Its tab keeps the text it had; saving it creates the file again.',
+      }));
     }
+  }
+
+  // Brings the open tabs in line with files changed on disk by something other
+  // than the agent (whose writes reconcile through agentFileSync). Every open
+  // text tab is checked for having been deleted; the focused one also reloads
+  // when it has no edits of its own. It used to check only the focused tab,
+  // skip it while the cursor sat in it, and ignore a failed read, so a file
+  // deleted on disk stayed on screen with nothing to say it was gone.
+  async function refreshSelectedFileFromDiskIfUnmodified() {
+    const projectPath = activeProject?.project_path;
+    if (!projectPath) return;
+    const readFile = async (filePath) => {
+      try {
+        const res = await fetch(`/api/file/read?projectPath=${encodeURIComponent(projectPath)}&filePath=${encodeURIComponent(filePath)}&t=${Date.now()}`);
+        if (res.status === 404) return null;
+        if (!res.ok) return undefined;
+        const data = await res.json();
+        return typeof data.content === 'string' ? data.content : undefined;
+      } catch {
+        return undefined; // transient: the next refresh or focus tries again
+      }
+    };
+    const stillHere = () => documentContextRef.current?.projectPath === projectPath;
+    const others = allEditorGroupFiles(editorLayoutRef.current, sameFilePath)
+      .filter(filePath => !isBinaryEditorFile(filePath) && !sameFilePath(filePath, selectedFile));
+    await Promise.all(others.map(async (filePath) => {
+      const content = await readFile(filePath);
+      if (content === undefined || !stillHere()) return;
+      markDeletedOnDisk(filePath, content === null);
+    }));
+
+    if (!selectedFile || isBinaryEditorFile(selectedFile)) return;
+    const filePath = selectedFile;
+    const content = await readFile(filePath);
+    if (content === undefined || !stillHere()) return;
+    markDeletedOnDisk(filePath, content === null);
+    if (content === null) return;
+    // Typing in the last moments is not committed yet: leave the tab alone.
+    if (Date.now() - lastEditorInputAtRef.current < 1500) return;
+    const lastDiskContent = diskFileContentsRef.current[filePath];
+    if (lastDiskContent === undefined || content === lastDiskContent) return;
+    if (!sameFilePath(documentContextRef.current?.selectedFile, filePath)) return;
+    if (getCurrentTextFileContent() !== lastDiskContent) return; // edits of its own
+    diskFileContentsRef.current[filePath] = content;
+    setFileContent(content);
+    setFileContents(prev => ({ ...prev, [filePath]: content }));
+    setOriginalFileContents(prev => ({ ...prev, [filePath]: content }));
+    addLog('info', t('app.reloadedFromDisk', { path: filePath }));
   }
 
   // ── Hooks ─────────────────────────────────────────────────────────────────
@@ -1803,6 +1858,8 @@ export default function App() {
     diskFileContentsRef.current = {};
     turnWrittenPathsRef.current = new Set();
     setAgentChangedFiles(new Set());
+    deletedOnDiskFilesRef.current = new Set();
+    setDeletedOnDiskFiles(new Set());
   }, [activeProject?.project_path]);
 
   useEffect(() => {
@@ -2909,6 +2966,20 @@ export default function App() {
     }
     const projectPath = activeProject.project_path;
     const filePath = selectedFile;
+    // A file deleted on disk is created again only when the user says so: the
+    // tab may be showing text that nobody wants back.
+    const recreate = deletedOnDiskFilesRef.current.has(markerPathKey(filePath));
+    if (recreate) {
+      const ok = await showConfirm(
+        t('app.saveDeletedPrompt', {
+          path: filePath,
+          defaultValue: '"{{path}}" was deleted on disk. Saving creates it again with the text in the editor.',
+        }),
+        t('app.saveDeletedTitle', 'File deleted on disk'),
+        { okLabel: t('app.saveDeletedConfirm', 'Create it again'), cancelLabel: t('common.cancel', 'Cancel') },
+      );
+      if (!ok) return false;
+    }
     const diskCache = diskFileContentsRef.current;
     const sameProject = () => documentContextRef.current?.projectPath === projectPath
       && diskFileContentsRef.current === diskCache;
@@ -2919,7 +2990,8 @@ export default function App() {
       try {
         // Check only once preceding saves have completed. A queued older write
         // may otherwise overwrite the version this save thought was on disk.
-        if (diskCache[filePath] === currentContent) return true;
+        // A deleted file is not on disk, whatever the baseline says.
+        if (!recreate && diskCache[filePath] === currentContent) return true;
         const res = await fetch('/api/file/write', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ projectPath: activeProject.project_path, filePath: selectedFile, content: currentContent }),
@@ -2928,6 +3000,7 @@ export default function App() {
           if (!sameProject()) return true;
           addLog('info', t('app.fileSaved', { path: filePath }));
           diskCache[filePath] = currentContent;
+          markDeletedOnDisk(filePath, false);
           // A save acknowledges a snapshot: typing that arrived while it was in
           // flight stays the live buffer.
           const live = documentContextRef.current;
@@ -3028,6 +3101,7 @@ export default function App() {
     readDisk: async (projectPath, filePath) => {
       try {
         const res = await fetch(`/api/file/read?projectPath=${encodeURIComponent(projectPath)}&filePath=${encodeURIComponent(filePath)}&t=${Date.now()}`);
+        if (res.status === 404) return null;
         if (!res.ok) return undefined;
         const data = await res.json();
         return typeof data.content === 'string' ? data.content : undefined;
@@ -3036,6 +3110,7 @@ export default function App() {
       }
     },
     apply: applyAgentDiskContent,
+    setDeleted: markDeletedOnDisk,
     confirmLoad: (filePath) => showConfirm(
       t('app.agentChangedUnsavedPrompt', { path: filePath }),
       t('app.agentChangedUnsavedTitle', 'File changed by the agent'),
@@ -6273,6 +6348,7 @@ export default function App() {
                 : null}
               originalFileContents={originalFileContents}
               unsavedFiles={unsavedFiles}
+              deletedOnDiskFiles={deletedOnDiskFiles}
               agentChangedFiles={agentChangedFiles}
               isSaving={isSaving}
               theme={theme}

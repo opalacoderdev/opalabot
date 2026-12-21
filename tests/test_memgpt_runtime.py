@@ -216,7 +216,10 @@ def test_current_date_instruction_triggers_on_epistemic_uncertainty():
 def test_current_date_instruction_keeps_web_search_scoped():
     instruction = _current_date_instruction()
     assert "public/external knowledge only" in instruction
-    assert "ask_question" in instruction
+    assert "a question for the user" in instruction
+    # The rule comes with the web group alone, so it must not name a tool of
+    # another group (tests/test_prompt_features.py).
+    assert "ask_question" not in instruction
 
 
 def test_build_chat_orchestrator_uses_concise_prompt_profile_for_concise_model(tmp_path, monkeypatch):

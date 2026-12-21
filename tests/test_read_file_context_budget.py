@@ -142,3 +142,38 @@ def test_budget_falls_back_to_the_estimate_before_any_measurement(monkeypatch):
 
     assert tools.used_context_tokens() > 0
     assert tools.free_context_chars() > 0
+
+
+def _oversized_log(tmp_path, monkeypatch, *held):
+    target = tmp_path / "Experiment_Batch.jsonl"
+    target.write_text("x" * 400_000, encoding="utf-8")
+    _use_window(monkeypatch, num_ctx=128000, used_tokens=120_000)
+    monkeypatch.setattr(tools, "_resolve_path", lambda p: str(target))
+    monkeypatch.setattr(tools, "_ORCHESTRATOR_TOOLS", frozenset(held))
+    monkeypatch.setattr(tools, "_ORCHESTRATOR_PLANNING", False)
+    tools.set_worker_context(False)
+    with pytest.raises(ValueError) as excinfo:
+        _read_file(str(target))
+    return str(excinfo.value)
+
+
+def test_oversized_log_advice_names_only_the_tools_the_model_holds(tmp_path, monkeypatch):
+    """The default tool groups give run_command but neither run_skill nor write_file."""
+    message = _oversized_log(tmp_path, monkeypatch, "read_file", "run_command")
+    assert "run_skill" not in message
+    assert "write_file" not in message
+    assert "Create a small streaming Python script with run_command" in message
+
+
+def test_oversized_log_advice_without_scripts_says_to_sample(tmp_path, monkeypatch):
+    message = _oversized_log(tmp_path, monkeypatch, "read_file", "read_content_pos", "search_code")
+    assert "run_command" not in message and "run_skill" not in message
+    assert "Sample the file" in message
+
+
+def test_oversized_log_advice_with_every_route(tmp_path, monkeypatch):
+    message = _oversized_log(
+        tmp_path, monkeypatch, "run_skill", "write_file", "run_python_script", "run_command"
+    )
+    assert "delegate to it with run_skill" in message
+    assert "If none is listed, write a small streaming Python script with write_file" in message

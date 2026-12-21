@@ -18,7 +18,7 @@ export const RESERVED_EXTRA_MODEL_PARAM_NAMES = new Set([
   'input_cost_per_token', 'output_cost_per_token', 'input_cost_per_second',
   'output_cost_per_second',
   'supports_thinking', 'requires_single_system_message', 'prompt_profile',
-  'orchestrator_policy', 'supports_image_generation', 'image_route', 'num_ctx',
+  'orchestrator_policy', 'edit_assist', 'supports_image_generation', 'image_route', 'num_ctx',
   'think', 'extra_model_params',
   'temperature', 'max_tokens', 'seed', 'top_p', 'top_k', 'min_p',
   'frequency_penalty', 'presence_penalty', 'repetition_penalty', 'reasoning_effort',

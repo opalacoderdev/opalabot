@@ -474,3 +474,47 @@ def test_compile_latex_partial_draft_mode_can_enable_synctex(monkeypatch, tmp_pa
     assert captured_cmd[1:4] == ["-X", "compile", "--synctex"]
     assert result["synctex_path"].endswith("opalabot_partial_chapter1.synctex.gz")
     assert result["compiler_debug"]["synctex_enabled"] is True
+
+
+def test_a_chapter_is_not_sent_to_a_root_that_includes_another_file_of_the_same_name(tmp_path):
+    """Saving livrov2/cap1.tex compiled livrov1/main.tex, whose \\input{cap1} is
+    livrov1/cap1.tex: includes used to be matched by file name only."""
+    old_book, new_book = tmp_path / "livrov1", tmp_path / "livrov2"
+    old_book.mkdir()
+    new_book.mkdir()
+    (old_book / "main.tex").write_text(
+        "\\documentclass{book}\n\\begin{document}\n\\input{cap1}\n\\end{document}\n", encoding="utf-8")
+    (old_book / "cap1.tex").write_text("\\chapter{Old}\n", encoding="utf-8")
+    chapter = new_book / "cap1.tex"
+    chapter.write_text("\\chapter{New}\n", encoding="utf-8")
+
+    def selected(path, main=""):
+        return latex_compiler.determine_main_file_for_compilation(
+            str(path), path.read_text(encoding="utf-8"), str(tmp_path), main)
+
+    assert selected(chapter, "livrov2/main.tex") == "livrov2/main.tex"
+    assert selected(old_book / "cap1.tex", "livrov2/main.tex") == "livrov1/main.tex"
+    assert not latex_compiler.is_recursively_included(str(old_book / "main.tex"), str(chapter), str(tmp_path))
+    assert latex_compiler.is_recursively_included(str(old_book / "main.tex"), str(old_book / "cap1.tex"), str(tmp_path))
+
+    (new_book / "main.tex").write_text(
+        "\\documentclass{book}\n\\begin{document}\n\\input{cap1.tex}\n\\end{document}\n", encoding="utf-8")
+    assert selected(chapter, "") == "livrov2/main.tex"
+
+
+def test_compiling_through_a_main_file_that_does_not_exist_says_so(monkeypatch, tmp_path):
+    def no_tectonic(*args, **kwargs):
+        raise AssertionError("tectonic must not run without its input")
+
+    monkeypatch.setattr(latex_compiler.subprocess, "run", no_tectonic)
+    chapter = tmp_path / "livrov2" / "cap1.tex"
+    chapter.parent.mkdir()
+    chapter.write_text("\\chapter{New}\n", encoding="utf-8")
+
+    result = latex_compiler.compile_latex(
+        "\\chapter{New}\n", str(chapter), "livrov2/main.tex", str(tmp_path), include_pdf_base64=False)
+
+    assert result["success"] is False
+    assert "livrov2/main.tex, does not exist" in result["log"]
+    assert "livrov2/cap1.tex is a fragment" in result["log"]
+    assert "project settings" in result["log"]

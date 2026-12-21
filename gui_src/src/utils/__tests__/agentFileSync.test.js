@@ -43,7 +43,7 @@ test('paths escaping the project or naming nothing are rejected', () => {
 // A small editor: buffers, disk baselines and the disk itself, with the
 // question answered by `answers` (true = load the agent's version).
 function editor({ project = '/p/thesis', buffers = {}, baselines = {}, disk = {}, selected = null, answers = [] } = {}) {
-  const state = { project, buffers: { ...buffers }, baselines: { ...baselines }, disk: { ...disk }, asked: [], logs: [], applied: [] };
+  const state = { project, buffers: { ...buffers }, baselines: { ...baselines }, disk: { ...disk }, asked: [], logs: [], applied: [], deleted: new Set() };
   const deps = {
     getProjectPath: () => state.project,
     caseInsensitive: () => false,
@@ -56,8 +56,16 @@ function editor({ project = '/p/thesis', buffers = {}, baselines = {}, disk = {}
     isBinary: (path) => path.endsWith('.pdf'),
     readDisk: async (_project, path) => state.disk[path],
     apply: (path, content) => { state.buffers[path] = content; state.applied.push(path); },
-    confirmLoad: async (path) => { state.asked.push(path); return answers.shift() ?? false; },
+    confirmLoad: async (path) => {
+      state.asked.push(path);
+      const answer = answers.shift();
+      return typeof answer === 'function' ? answer(state) : (answer ?? false);
+    },
     log: (kind, path) => state.logs.push(`${kind}:${path}`),
+    setDeleted: (path, deleted) => {
+      if (deleted) state.deleted.add(path);
+      else state.deleted.delete(path);
+    },
   };
   return { state, sync: createAgentFileSync(deps) };
 }
@@ -161,4 +169,59 @@ test('a project switch while reading or asking leaves the new project alone', as
 
   assert.deepEqual(state.applied, []);
   assert.deepEqual(state.asked, []);
+});
+
+test('a file gone from disk is marked, never treated as a change to load', () => {
+  assert.equal(agentWriteAction({ baseline: 'a', buffer: 'a', disk: null }), 'deleted');
+  assert.equal(agentWriteAction({ baseline: 'a', buffer: 'edited', disk: null }), 'deleted');
+});
+
+test('a deleted file keeps its text and baseline, and a rewrite by the agent reloads it', async () => {
+  // Observed: the folder was deleted while its chapter was open, and the agent
+  // then wrote the file again. The tab must keep the old text marked as gone,
+  // and take the agent's file when it appears, without a conflict question.
+  const { state, sync } = editor({
+    buffers: { 'livrov2/cap1.tex': 'whole chapter' },
+    baselines: { 'livrov2/cap1.tex': 'whole chapter' },
+    disk: { 'livrov2/cap1.tex': null },
+  });
+  await sync.reconcile(['livrov2/cap1.tex']);
+  await sync.idle();
+  assert.equal(state.buffers['livrov2/cap1.tex'], 'whole chapter');
+  assert.equal(state.baselines['livrov2/cap1.tex'], 'whole chapter');
+  assert.ok(state.deleted.has('livrov2/cap1.tex'));
+
+  state.disk['livrov2/cap1.tex'] = 'the agent\'s outline';
+  await sync.reconcile(['livrov2/cap1.tex']);
+  await sync.idle();
+  assert.equal(state.buffers['livrov2/cap1.tex'], 'the agent\'s outline');
+  assert.ok(!state.deleted.has('livrov2/cap1.tex'));
+  assert.deepEqual(state.asked, []);
+});
+
+test('a failed read concludes nothing about deletion', async () => {
+  const { state, sync } = editor({
+    buffers: { 'a.tex': 'text' },
+    baselines: { 'a.tex': 'text' },
+    disk: {},
+  });
+  state.deleted.add('a.tex');
+  await sync.reconcile(['a.tex']);
+  await sync.idle();
+  assert.ok(state.deleted.has('a.tex'));
+  assert.equal(state.buffers['a.tex'], 'text');
+});
+
+test('choosing the agent version of a file deleted meanwhile loads nothing', async () => {
+  const { state, sync } = editor({
+    buffers: { 'a.tex': 'mine' },
+    baselines: { 'a.tex': 'disk' },
+    disk: { 'a.tex': 'agent' },
+    // The file is deleted while the question is on screen.
+    answers: [(state) => { state.disk['a.tex'] = null; return true; }],
+  });
+  await sync.reconcile(['a.tex']);
+  await sync.idle();
+  assert.equal(state.buffers['a.tex'], 'mine');
+  assert.ok(state.deleted.has('a.tex'));
 });

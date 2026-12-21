@@ -17,6 +17,13 @@ def _result(raw):
     return json.loads(json.loads(raw)["result"])
 
 
+def _python(code):
+    """A command line running *code* with this interpreter in run_command's default shell."""
+    # PowerShell (the Windows default) reads a leading quoted path as a string.
+    call = "& " if os.name == "nt" else ""
+    return f'{call}"{sys.executable}" -c "{code}"'
+
+
 @pytest.fixture
 def project(tmp_path):
     from opalabot.tools import set_project_context
@@ -28,7 +35,7 @@ def project(tmp_path):
 def test_output_and_exit_code_are_reported(project):
     from opalabot.tools import run_command
 
-    result = _result(_call(run_command, f'"{sys.executable}" -c "import sys; print(42); sys.exit(3)"'))
+    result = _result(_call(run_command, _python("import sys; print(42); sys.exit(3)")))
     assert result == {"stdout": "42", "stderr": "", "exit_code": 3}
 
 
@@ -36,7 +43,7 @@ def test_long_output_keeps_its_end_and_saves_the_whole_text(project):
     from opalabot.tools import run_command
 
     script = "for i in range(3000): print(f'line {i}')"
-    stdout = _result(_call(run_command, f'"{sys.executable}" -c "{script}"'))["stdout"]
+    stdout = _result(_call(run_command, _python(script)))["stdout"]
 
     assert stdout.startswith("line 0")
     assert stdout.endswith("line 2999")
@@ -122,7 +129,7 @@ def test_a_synchronous_tool_leaves_the_event_loop_free(project):
                 ticks += 1
 
         counting = asyncio.create_task(ticker())
-        await run_command._func(f'"{sys.executable}" -c "import time; time.sleep(1)"')
+        await run_command._func(_python("import time; time.sleep(1)"))
         counting.cancel()
         return ticks
 

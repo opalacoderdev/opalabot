@@ -635,6 +635,108 @@ def test_edit_file_points_at_a_near_miss_without_editing_it(tmp_path):
     assert target.read_text(encoding="utf-8") == original
 
 
+CHAPTER = (
+    "\\chapter{Agentes}\n"
+    "\\label{cap:agentes}\n"
+    "\n"
+    "Um \\emph{Modelo de Fundação} é um modelo grande; a arquitetura que o\n"
+    "circunda: as ferramentas, o ciclo de percepção e a política de autonomia.\n"
+    "\n"
+    "\\section{O agente}\n"
+)
+
+
+def test_edit_file_says_where_a_passage_stops_matching(tmp_path):
+    target = tmp_path / "cap1.tex"
+    target.write_text(CHAPTER, encoding="utf-8")
+    # The passage as the model remembers it, not as the file has it: line 5
+    # was cut by an earlier line-range edit.
+    remembered = (
+        "Um \\emph{Modelo de Fundação} é um modelo grande; a arquitetura que o\n"
+        "circunda é o que lhe dá um corpo.\n"
+    )
+
+    with pytest.raises(ValueError) as error:
+        _edit(tmp_path, "cap1.tex", remembered, "Novo parágrafo.\n")
+
+    message = str(error.value)
+    assert "does not occur" in message
+    assert "then differs at line 5, column 9" in message
+    # Both lines are quoted as they are: no escapes to copy back by mistake.
+    assert "5\tcircunda: as ferramentas, o ciclo de percepção e a política de autonomia." in message
+    assert "where old_string has:\ncircunda é o que lhe dá um corpo." in message
+    assert "read lines 2-8 again with read_content_pos" in message
+    assert target.read_text(encoding="utf-8") == CHAPTER
+
+
+def test_edit_file_says_when_only_the_end_of_a_passage_matches(tmp_path):
+    target = tmp_path / "cap1.tex"
+    target.write_text(CHAPTER, encoding="utf-8")
+    # A read from before the preamble was removed: the start is gone, the end is not.
+    stale = "\\documentclass{book}\n\\begin{document}\n" + CHAPTER
+
+    with pytest.raises(ValueError) as error:
+        _edit(tmp_path, "cap1.tex", stale, "x")
+
+    message = str(error.value)
+    assert "The start of old_string does not occur in the file" in message
+    assert "from line 1" in message
+    assert "out of date" in message
+    assert target.read_text(encoding="utf-8") == CHAPTER
+
+
+def test_edit_file_says_when_nothing_of_a_passage_matches(tmp_path):
+    target = tmp_path / "cap1.tex"
+    target.write_text(CHAPTER, encoding="utf-8")
+
+    with pytest.raises(ValueError) as error:
+        _edit(tmp_path, "cap1.tex", "Um texto que nunca esteve neste arquivo.", "x")
+
+    assert "Neither the start nor the end of old_string occurs in the file" in str(error.value)
+    assert target.read_text(encoding="utf-8") == CHAPTER
+
+
+def test_edit_file_says_when_a_passage_runs_past_the_end_of_the_file(tmp_path):
+    target = tmp_path / "cap1.tex"
+    target.write_text(CHAPTER, encoding="utf-8")
+
+    with pytest.raises(ValueError) as error:
+        _edit(tmp_path, "cap1.tex", "\n\\section{O agente}\nUm agente percebe e age.", "x")
+
+    message = str(error.value)
+    assert "continues past the end of the file" in message
+    assert "Um agente percebe e age." in message
+
+
+def test_replace_content_range_shows_the_lines_after_the_range(tmp_path):
+    from opalabot.tools import replace_content_range, set_project_context
+
+    target = tmp_path / "cap1.tex"
+    target.write_text(CHAPTER, encoding="utf-8")
+    set_project_context(SimpleNamespace(project_path=str(tmp_path)))
+
+    # Lines 4-4 end inside the paragraph: its second line is left behind.
+    result = asyncio.run(_raw_tool(replace_content_range)("cap1.tex", 4, 4, "Um parágrafo novo."))
+
+    assert "Successfully replaced lines 4-4" in result
+    assert "4\tUm parágrafo novo." in result
+    assert "5\tcircunda: as ferramentas" in result
+    assert "if one continues the text you replaced, fix it now" in result
+
+
+def test_replace_content_range_shows_where_a_deletion_closed_up(tmp_path):
+    from opalabot.tools import replace_content_range, set_project_context
+
+    target = tmp_path / "cap1.tex"
+    target.write_text("a\nb\nc\nd\n", encoding="utf-8")
+    set_project_context(SimpleNamespace(project_path=str(tmp_path)))
+
+    result = asyncio.run(_raw_tool(replace_content_range)("cap1.tex", 3, 4, ""))
+
+    assert target.read_text(encoding="utf-8") == "a\nb\n"
+    assert "2\tb" in result
+
+
 def test_edit_file_deletes_with_an_empty_new_string(tmp_path):
     target = tmp_path / "main.tex"
     target.write_text("keep\n% TODO remove\nkeep too\n", encoding="utf-8")
@@ -960,3 +1062,46 @@ def test_agents_get_no_tools_over_the_checkpoints():
         assert not hasattr(vcs, name)
     for strategy in ("auto", "hybrid", "agent_driven", "none"):
         assert not hasattr(vcs.get_vcs_strategy(strategy, "."), "get_tools")
+
+
+# ── LaTeX accent commands: advice, never a correction ───────────────────────
+
+def test_writing_accent_commands_into_tex_brings_a_reminder(tmp_path):
+    from opalabot.tools import set_project_context, write_file
+
+    set_project_context(SimpleNamespace(project_path=str(tmp_path)))
+    result = asyncio.run(_raw_tool(write_file)("cap.tex", "\\section{Limita\\'oes}\nTexto.\n"))
+
+    # Written as sent: "Limita\'oes" typesets as "Limitaóes", so the model is told.
+    assert (tmp_path / "cap.tex").read_text(encoding="utf-8") == "\\section{Limita\\'oes}\nTexto.\n"
+    assert "Accent commands: cap.tex now has 1 LaTeX accent command(s)" in result
+    assert "line 1: \\section{Limita\\'oes}" in result
+    assert "write the accented characters themselves" in result
+
+
+def test_utf8_text_line_breaks_and_old_commands_bring_no_reminder(tmp_path):
+    from opalabot.tools import set_project_context, write_file
+
+    target = tmp_path / "cap.tex"
+    target.write_text("Antiga: fun\\c{c}\\~ao.\n", encoding="utf-8")
+    set_project_context(SimpleNamespace(project_path=str(tmp_path)))
+
+    # Commands the file already had are not the model's doing.
+    result = _edit(tmp_path, "cap.tex", "Antiga:", "Velha:")
+    assert "Accent commands" not in result
+
+    # UTF-8, a "\\" line break before a quote and the \~{} symbol are not accents.
+    clean = asyncio.run(_raw_tool(write_file)(
+        "outro.tex", "Limitações e funções.\\\\'citação' e o til \\~{} sozinho.\n",
+    ))
+    assert "Accent commands" not in clean
+
+
+def test_edit_file_reports_accent_commands_it_adds(tmp_path):
+    target = tmp_path / "cap.tex"
+    target.write_text("\\section{Limitações}\nTexto.\n", encoding="utf-8")
+
+    result = _edit(tmp_path, "cap.tex", "Texto.", "Solu\\c{c}\\~ao.")
+
+    assert "now has 2 LaTeX accent command(s)" in result
+    assert "line 2: Solu\\c{c}\\~ao." in result

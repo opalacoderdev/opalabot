@@ -49,9 +49,9 @@ def _restore_terminal_flag():
     """Keep the global terminal-access flag from leaking between tests."""
     from opalabot import tools
 
-    original = tools._ORCHESTRATOR_HAS_TERMINAL
+    original = (tools._ORCHESTRATOR_TOOLS, tools._ORCHESTRATOR_PLANNING)
     yield
-    tools.set_orchestrator_terminal_access(original)
+    tools.set_orchestrator_tools(original[0], planning=original[1])
 
 
 def _catalog(tmp_path, monkeypatch, model_id, **fields):
@@ -322,3 +322,30 @@ def test_code_navigation_is_a_read_tool_under_every_policy(tmp_path, monkeypatch
     """find_symbol and code_outline only read; every policy holds them."""
     project = _catalog(tmp_path, monkeypatch, "ollama/m", orchestrator_policy=policy)
     assert {"find_symbol", "code_outline"} <= _tool_names(project)
+
+
+# ── What recovery advice may name: the tools actually granted ─────────────────
+
+def test_building_the_orchestrator_records_the_tools_its_groups_grant(tmp_path, monkeypatch):
+    """The default groups grant commands but no file tools; advice must know it.
+
+    Recorded: gpt-oss with the default groups plus "read" was told by read_file
+    to "use 'write_file'", which it did not hold.
+    """
+    from opalabot import tools
+
+    project = _catalog(
+        tmp_path, monkeypatch, "ollama/small",
+        prompt_features=["web", "read", "commands", "latex", "ask"],
+    )
+    names = _tool_names(project)
+    assert "run_command" in names and "write_file" not in names
+    assert tools.orchestrator_holds("run_command")
+    assert not tools.orchestrator_holds("write_file")
+    assert not tools.orchestrator_planning()
+    assert tools.caller_has_terminal()
+
+    project.mode = "plan"
+    _tool_names(project)
+    assert tools.orchestrator_planning()
+    assert not tools.caller_has_terminal()

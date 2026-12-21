@@ -1412,6 +1412,24 @@ def model_orchestrator_policy(model: str | None) -> str:
         return "direct"
 
 
+def model_edit_assist(model: str | None) -> bool:
+    """Whether *model* has assisted editing on (catalog field `edit_assist`).
+
+    An opt-in for models that copy text poorly: the read tools number their
+    lines, edit_file requires a read first, and edit_file accepts a passage that
+    matches exactly once after correcting escapes or indentation
+    (`opalabot/tools.py: _assisted_match`, PROJECT_DESIGN 2.7). Off by default
+    and for a model missing from the catalog, so a model that edits well keeps
+    exactly the behaviour it had.
+    """
+    try:
+        from opalabot.models_store import get_model_by_runtime_id
+        store_model = get_model_by_runtime_id(str(model or ""))
+        return bool(store_model.get("edit_assist", False)) if store_model else False
+    except Exception:
+        return False
+
+
 def model_supports_vision(model: str | None, params: dict | None = None) -> bool:
     """True when *model* accepts images, as far as OpalaBot can know.
 

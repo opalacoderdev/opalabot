@@ -137,12 +137,17 @@ _CALLER: contextvars.ContextVar[tuple[str, str]] = contextvars.ContextVar(
 #: The workspace a team member may write in (PROJECT_DESIGN 2.35); "" outside a team.
 _TEAM_WORKSPACE: contextvars.ContextVar[str] = contextvars.ContextVar("opalabot_team_workspace", default="")
 
-# Whether the main agent currently holds the command-execution tools. It always
-# does, under both policies, except in plan mode, where the mode withholds them.
-# Kept next to _CALLER because both exist for the same reason --
+# What the main agent holds this turn: the names of its tools and whether the
+# mode is plan. Kept next to _CALLER because both exist for the same reason --
 # recovery advice must name a route the caller can actually take
-# (PROJECT_DESIGN 2.6).
-_ORCHESTRATOR_HAS_TERMINAL: bool = True
+# (PROJECT_DESIGN 2.6). Two things withhold tools: plan mode (the execution
+# tools) and the model's tool groups (`prompt_features`), which by default leave
+# out the file tools. Advice used to look at the mode alone, so a model without
+# the "write" group was told to "use 'write_file'". None means no orchestrator
+# recorded its tools in this process (a direct tool call, a test), read as
+# holding every tool, which is what the advice assumed before.
+_ORCHESTRATOR_TOOLS: frozenset[str] | None = None
+_ORCHESTRATOR_PLANNING: bool = False
 
 #: Where a helper may write: notes, plans and intermediate files it needs for
 #: its job. Everything else in the project is the main agent's to change.
@@ -203,20 +208,78 @@ def _caller_model() -> str:
     return _CALLER.get()[1]
 
 
-def set_orchestrator_terminal_access(active: bool) -> None:
-    """Record whether the main agent got the command-execution tools."""
-    global _ORCHESTRATOR_HAS_TERMINAL
-    _ORCHESTRATOR_HAS_TERMINAL = bool(active)
+def _edit_assist_active() -> bool:
+    """Whether the calling agent's model has assisted editing on (catalog `edit_assist`).
+
+    A helper or subagent answers for its own model, the main agent for the
+    session's. Assisted editing is an opt-in for models that copy text poorly:
+    numbered reads, a read required before edit_file, and an edit_file that
+    accepts a passage differing only in escapes or indentation (PROJECT_DESIGN
+    2.7). Any failure to resolve the model leaves it off, which is the
+    behaviour every model had before the option existed.
+    """
+    try:
+        from .config import model_edit_assist, resolve_agent_model
+        model = _caller_model() or resolve_agent_model("memgpt", purpose="assisted editing")
+        return bool(model) and model_edit_assist(model)
+    except Exception:
+        return False
+
+
+_LINE_NUMBER_NOTE = (
+    "[Each line below is its line number, a tab, then the text. The number and the tab "
+    "are not part of the file: leave them out of edit_file's old_string and new_string.]\n"
+)
+
+
+def _number_lines(text: str, first: int = 1) -> str:
+    """*text* as an assisted model reads it: `N<TAB>line`, after a note saying so."""
+    if not text:
+        return text
+    trailing = text.endswith("\n")
+    lines = (text[:-1] if trailing else text).split("\n")
+    width = len(str(first + len(lines) - 1))
+    body = "\n".join(f"{n:>{width}}\t{line}" for n, line in enumerate(lines, start=first))
+    return _LINE_NUMBER_NOTE + body + ("\n" if trailing else "")
+
+
+def set_orchestrator_tools(names, *, planning: bool) -> None:
+    """Record the tools the main agent was given for this turn, and whether it is planning."""
+    global _ORCHESTRATOR_TOOLS, _ORCHESTRATOR_PLANNING
+    _ORCHESTRATOR_TOOLS = None if names is None else frozenset(str(name) for name in names)
+    _ORCHESTRATOR_PLANNING = bool(planning)
+
+
+def orchestrator_holds(name: str) -> bool:
+    """Whether the main agent holds the tool *name* this turn."""
+    return _ORCHESTRATOR_TOOLS is None or name in _ORCHESTRATOR_TOOLS
+
+
+def orchestrator_planning() -> bool:
+    return _ORCHESTRATOR_PLANNING
 
 
 def caller_has_terminal() -> bool:
     """True when whoever is running right now can execute commands itself.
 
-    A helper always can; the main agent can in every mode but plan.
+    A helper always can; the main agent can when it holds run_command, which
+    plan mode and a model without the "commands" group both withhold.
     """
     if in_subagent_context() or in_team_member_context():
         return False
-    return True if in_helper_context() else _ORCHESTRATOR_HAS_TERMINAL
+    if in_helper_context():
+        return True
+    return not _ORCHESTRATOR_PLANNING and orchestrator_holds("run_command")
+
+
+def _main_agent_without_commands() -> str:
+    """Why the main agent cannot run a command now, as advice can put it."""
+    if _ORCHESTRATOR_PLANNING:
+        return "Commands are unavailable in plan mode"
+    return (
+        "You have no tool that runs commands (the \"Run commands\" feature is off for this "
+        "model)"
+    )
 
 
 def _refuse_checkpoint_store_write(resolved: str) -> None:
@@ -536,6 +599,21 @@ def _decode_escape_sequences(s: str) -> str:
         .replace(r"\\", "\\")
     )
 
+# Characters that let a "safe" first word run or write something else: redirection
+# and pipes, statement separators (cmd `&`, PowerShell and sh `;`, a new line),
+# and the subexpressions and escapes through which `echo $(Remove-Item x)` runs
+# code in PowerShell and sh. A command holding any of them asks for approval.
+_SHELL_COMPOSITION_CHARS = frozenset(">|<;&$`(){}\n\r")
+
+
+def _is_read_only_shell_command(command: str) -> bool:
+    """Whether ``run_command`` may skip the approval question in edit mode."""
+    parts = (command or "").strip().split()
+    if not parts or parts[0] not in SAFE_SHELL_COMMANDS:
+        return False
+    return not any(ch in _SHELL_COMPOSITION_CHARS for ch in command)
+
+
 SAFE_SHELL_COMMANDS = {
     # Linux/macOS
     "ls", "pwd", "cat", "grep", "find", "whoami", "head", "tail", "less", "more", "tree", "cd", "echo",
@@ -722,9 +800,7 @@ def opalabot_tool(name: str, description: str, is_safe: bool = False, always_ask
             
             if name == "run_command":
                 cmd = kwargs.get("command") or (args[0] if args else "")
-                base_cmd = cmd.strip().split()[0] if cmd else ""
-                is_writing = ">" in cmd or "|" in cmd
-                if base_cmd in SAFE_SHELL_COMMANDS and not is_writing:
+                if _is_read_only_shell_command(cmd):
                     is_run_command_safe = True
                 else:
                     question = _translate("command_permission_question", command=cmd)
@@ -848,11 +924,16 @@ def _binary_read_error(resolved: str) -> str | None:
                 f"You have run_command: convert it yourself with {conversion} into a text file "
                 "inside the project, then read that file."
             )
+        elif in_subagent_context() or in_team_member_context():
+            how = (
+                "You cannot run commands, so it cannot be converted now: say in your report that "
+                "the file could not be read and which conversion it needs."
+            )
         else:
             how = (
-                "Commands are unavailable in plan mode, so it cannot be converted now: ask the "
+                f"{_main_agent_without_commands()}, so it cannot be converted now: ask the "
                 "user to attach the file to the chat or to provide the converted text instead of "
-                "planning around content you cannot read."
+                "working around content you cannot read."
             )
         route = f"{what} {how} Do not retry read_file on this path."
 
@@ -935,12 +1016,26 @@ def read_file(path: str) -> str:
                     "workspace (and only with the draft tools); otherwise put its path and content "
                     "in your contribution."
                 )
-            elif caller_has_terminal():
-                create = "If you are trying to create it, use 'write_file' instead."
-            else:
+            elif _ORCHESTRATOR_PLANNING:
                 create = (
                     "If you are trying to create it: nothing is written in plan mode; include the "
                     "file in the plan you propose with create_plan."
+                )
+            elif orchestrator_holds("write_file"):
+                create = "If you are trying to create it, use 'write_file' instead."
+            elif orchestrator_holds("run_command"):
+                # Most models start with the command tools and no file tools
+                # (prompt_profiles.DEFAULT_FEATURES): the shell is their route.
+                create = (
+                    "If you are trying to create it: you have no write_file, so create it with "
+                    "run_command, then check the exit code and read the file back before saying "
+                    "it exists."
+                )
+            else:
+                create = (
+                    "If you are trying to create it: you have no tool that creates files. Tell the "
+                    "user that creating it needs the \"Write and edit files\" or \"Run commands\" "
+                    "feature turned on for this model (Edit Models, Features)."
                 )
             # search_code matches file *contents*, so it cannot find a file by
             # name; get_project_overview is the listing route.
@@ -1060,19 +1155,42 @@ def read_file(path: str) -> str:
                     "directly. If your skill has no such script, report back that the file is "
                     "too large to process directly."
                 )
-            elif caller_has_terminal():
-                routing_hint = (
-                    "IMPORTANT: Check your helpers list for a log/data processing helper and "
-                    "delegate to it with run_skill. If none is listed, write a small streaming "
-                    "Python script with write_file that prints a short digest, and run it "
-                    "yourself with run_python_script."
-                )
-            else:
+            elif _ORCHESTRATOR_PLANNING:
                 routing_hint = (
                     "IMPORTANT: In plan mode, helpers and scripts are unavailable. Sample the "
                     "file with read_content_pos or search_code, and put the processing step "
                     "in the plan you propose with create_plan."
                 )
+            else:
+                # Only the routes this model's tool groups grant.
+                routes = []
+                if orchestrator_holds("run_skill"):
+                    routes.append(
+                        "Check your helpers list for a log/data processing helper and delegate "
+                        "to it with run_skill."
+                    )
+                if orchestrator_holds("write_file") and orchestrator_holds("run_python_script"):
+                    script = (
+                        "write a small streaming Python script with write_file that prints a "
+                        "short digest, and run it yourself with run_python_script."
+                    )
+                elif orchestrator_holds("run_command"):
+                    script = (
+                        "create a small streaming Python script with run_command that prints a "
+                        "short digest, and run it with run_command."
+                    )
+                else:
+                    script = ""
+                if script and routes:
+                    routes.append("If none is listed, " + script)
+                elif script:
+                    routes.append(script[0].upper() + script[1:])
+                if not routes:
+                    routes.append(
+                        "Sample the file with read_content_pos or search_code, and say that the "
+                        "rest was not read."
+                    )
+                routing_hint = "IMPORTANT: " + " ".join(routes)
             raise ValueError(
                 f"Error: '{_preview(resolved)}' is a large data/log file "
                 f"({size:,} bytes, ~{size // 4:,} tokens) and does not fit "
@@ -1094,7 +1212,7 @@ def read_file(path: str) -> str:
     except Exception as e:
         raise ValueError(f"Error reading {_preview(resolved)}: {e}")
     _note_file_seen(resolved)
-    return text
+    return _number_lines(text) if _edit_assist_active() else text
 
 @opalabot_tool(name="analyze_image", is_safe=True, description="Analyzes an image file using computer vision and returns a text description. Use this when the user asks you to look at a chart, UI mockup, or any image file.")
 def analyze_image(file_path: str, prompt: str = "Describe this image in detail") -> str:
@@ -1350,7 +1468,7 @@ async def generate_image(
         f"inside a figure environment."
     )
 
-@opalabot_tool(name="write_file", is_safe=False, description="Write or overwrite a file inside the project directory. Relative paths are resolved from the project directory. Creates parent directories if needed. ALWAYS use this tool to save file content — never use run_command with echo/printf/cat to write files, as shell quoting will break with multi-line or HTML/JSON content.")
+@opalabot_tool(name="write_file", is_safe=False, description="Write or overwrite a file inside the project directory. Relative paths are resolved from the project directory. Creates parent directories if needed. ALWAYS use this tool to save file content — never write files with shell echo/printf/cat, as shell quoting will break with multi-line or HTML/JSON content.")
 def write_file(path: str, content: str) -> str:
     try:
         resolved = _resolve_path(path)
@@ -1705,7 +1823,151 @@ from .external_tools import environment_with_managed_tools
 from .subprocess_utils import utf8_text_kwargs
 
 _os_info = f"{platform.system()} ({platform.release()})"
-_run_cmd_desc = f"Execute a non-interactive shell command (e.g. ls, dir, mkdir, npm install, a test suite). Runs inside the project directory. Returns stdout/stderr and the exit code. It stops after timeout_seconds (default 120, up to 1800): raise it for a long build or test run. Long output keeps its start and end, and the full text is saved to a file whose path the result gives. Use search_code for project text searches. NEVER run servers or infinite processes. NEVER use echo/printf/cat to write file content — use write_file instead. NOTE: Host OS is {_os_info}. Use the appropriate shell commands."
+
+# The shell `run_command` uses. Most models start with the command tools and no
+# file tools (prompt_profiles.DEFAULT_FEATURES), so the shell is how they create
+# files too. On Windows that used to be cmd.exe, which runs only the first line
+# of a multi-line command and reports success: a model's `echo "...multi-line
+# LaTeX..." > main.tex` printed one line, wrote nothing, returned exit code 0,
+# and the model told the user the file existed. Windows PowerShell 5.1 ships
+# with every supported Windows, runs whole scripts and has here-strings that
+# keep text verbatim, so it is the default there; cmd stays selectable.
+_SHELL_POWERSHELL = "powershell"
+_SHELL_CMD = "cmd"
+_SHELL_SH = "sh"
+
+
+def _command_shell(shell: str, *, windows: bool, sandbox: bool) -> str:
+    """The shell a ``run_command`` call runs in, or ValueError naming the choices.
+
+    Empty means the default: PowerShell on a Windows host, ``/bin/sh`` on a
+    POSIX host and inside the (Linux) Docker sandbox.
+    """
+    value = (shell or "").strip().lower()
+    if sandbox or not windows:
+        if value in ("", _SHELL_SH):
+            return _SHELL_SH
+        where = "inside the Docker sandbox's Linux container" if sandbox else "on this host"
+        raise ValueError(
+            f"Error: shell={shell!r} is not available: commands run {where} with /bin/sh. "
+            "Leave shell empty."
+        )
+    if value in ("", _SHELL_POWERSHELL):
+        return _SHELL_POWERSHELL
+    if value == _SHELL_CMD:
+        return _SHELL_CMD
+    raise ValueError(
+        f"Error: shell={shell!r} is not a shell this tool runs. On Windows pass "
+        "shell=\"powershell\" (the default) or shell=\"cmd\"."
+    )
+
+
+def _refuse_multiline_cmd(command: str) -> None:
+    """cmd.exe runs only the first line of a command: refuse instead of losing the rest."""
+    first, _, rest = command.strip().partition("\n")
+    if rest.strip():
+        raise ValueError(
+            "Error: cmd.exe runs only the first line of a command and silently drops the "
+            f"rest, so nothing was run. The first line was: {first.strip()[:200]!r}. Send "
+            "a multi-line script with shell=\"powershell\" (the default), or one cmd "
+            "command per call."
+        )
+
+
+# Run before every PowerShell command, on line 1 of the script (so an error in
+# the command reports its line number plus one). Progress bars would reach
+# stderr as CLIXML; the console encoding makes accented output readable; the
+# file cmdlets and `>` write UTF-8 instead of 5.1's UTF-16 (5.1 adds a BOM,
+# which Tectonic reads without complaint).
+_POWERSHELL_PRELUDE = (
+    "$ProgressPreference='SilentlyContinue';"
+    "[Console]::OutputEncoding=New-Object System.Text.UTF8Encoding $false;"
+    "$OutputEncoding=[Console]::OutputEncoding;"
+    "$PSDefaultParameterValues['Out-File:Encoding']='utf8';"
+    "$PSDefaultParameterValues['Set-Content:Encoding']='utf8';"
+    "$PSDefaultParameterValues['Add-Content:Encoding']='utf8'\n"
+)
+# The exit code is the last statement's, as in sh: a failed native program's own
+# code, 1 for a failed cmdlet, 0 otherwise. Without it a program's exit code 3
+# reached the model as 0.
+_POWERSHELL_EPILOGUE = "\nif (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }\nexit 0\n"
+
+
+def _powershell_executable() -> str:
+    system_root = os.environ.get("SystemRoot") or os.environ.get("windir") or r"C:\Windows"
+    path = os.path.join(system_root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+    if os.path.isfile(path):
+        return path
+    import shutil
+
+    found = shutil.which("powershell.exe")
+    if found:
+        return found
+    raise ValueError(
+        f"Error: Windows PowerShell was not found ({path} is missing and powershell.exe "
+        "is not on PATH). Pass shell=\"cmd\" to run the command with cmd.exe."
+    )
+
+
+def _powershell_hint(command: str, stderr: str) -> str:
+    """Point a parse error PowerShell 5.1 reports at its usual cause; empty otherwise.
+
+    Nothing ran (the script is parsed before it starts), so the hint only says
+    how to write the same command for this shell.
+    """
+    if "ParserError" not in (stderr or ""):
+        return ""
+    if "&&" in command or "||" in command:
+        return (
+            "Windows PowerShell 5.1 has no && or ||. Chain with `A; if ($?) { B }` "
+            "(or `A; B` regardless of the result), or pass shell=\"cmd\" for a one-line "
+            "cmd command."
+        )
+    if command.lstrip()[:1] in ("'", '"'):
+        return (
+            "In PowerShell a quoted program path is a string, not a command: run it "
+            "with the call operator, `& \"C:\\path\\tool.exe\" args`."
+        )
+    return ""
+
+
+if os.name == "nt":
+    _shell_desc = (
+        "SHELL: PowerShell 5.1 is the default (shell=\"powershell\"); multi-line scripts work. "
+        "A nested `powershell -Command` writes files in the ANSI code page. 5.1 has no && or ||: chain with "
+        "`A; if ($?) { B }`. Run a quoted program path with `& \"C:\\path\\tool.exe\" args`. "
+        "Inside double quotes PowerShell expands $name and treats the backtick as an escape, "
+        "so it silently changes LaTeX such as $x$ or ``quotes''; put literal text in a "
+        "single-quoted here-string, @'<newline>text<newline>'@ | Set-Content -Path file "
+        "(files are written as UTF-8). Pass shell=\"cmd\" for a cmd.exe command, which must "
+        "be a single line. With the Docker sandbox enabled, commands run in its Linux "
+        "container with /bin/sh instead."
+    )
+    # First in the description: a model that missed it in the middle wrapped
+    # every command in `powershell -Command` (PROJECT_DESIGN, Command runner).
+    _shell_lead = (
+        "Execute a non-interactive command in Windows PowerShell 5.1 (in /bin/sh when the "
+        "Docker sandbox is enabled). You are already inside that shell: send the command "
+        "itself, never wrapped in `powershell -Command` or `cmd /c`. "
+    )
+else:
+    _shell_desc = "SHELL: commands run with /bin/sh; leave shell empty."
+    _shell_lead = (
+        "Execute a non-interactive command in /bin/sh. You are already inside that shell: "
+        "send the command itself, never wrapped in `sh -c` or `bash -c`. "
+    )
+_run_cmd_desc = (
+    _shell_lead
+    + "For example: dir, mkdir, npm install, a test suite. "
+    "Runs inside the project directory. Returns stdout/stderr and the exit code. It stops after "
+    "timeout_seconds (default 120, up to 1800): raise it for a long build or test run. Long output "
+    "keeps its start and end, and the full text is saved to a file whose path the result gives. "
+    "When search_code is among your tools, use it for project text searches. NEVER run servers or infinite processes. "
+    "When write_file is among your tools, use it, not echo/printf/cat/Set-Content, to write file "
+    "content; without it, this shell is how you create and change files: check the result "
+    "(exit code, stderr) before saying a file was written. "
+    f"NOTE: Host OS is {_os_info}. {_shell_desc}"
+)
 
 # Commands run in a session (POSIX) or process group (Windows) of their own, so
 # a timeout stops everything the command started: killing only the shell left
@@ -1785,10 +2047,13 @@ def _kill_process_tree(proc: subprocess.Popen) -> None:
         pass
 
 
-def _run_captured(command: str, timeout_seconds) -> str:
+def _run_captured(command: str, timeout_seconds, shell: str | None = None) -> str:
     """Run *command* in the project through the shell and report it as the command tools do.
 
     With the Docker sandbox enabled the command runs in the project's container.
+    ``shell`` is ``"powershell"`` (Windows only) or None for the system shell
+    (cmd.exe / /bin/sh), which callers that build a command line themselves
+    (``run_python_script``) keep using.
     """
     from agenticblocks.blocks.patterns.sandbox import communicate_until
 
@@ -1811,25 +2076,50 @@ def _run_captured(command: str, timeout_seconds) -> str:
             {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
             if os.name == "nt" else {"start_new_session": True}
         )
-        proc = subprocess.Popen(
-            command,
-            shell=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            stdin=subprocess.DEVNULL,
-            cwd=get_project_path(),
-            env=environment_with_managed_tools(),
-            **utf8_text_kwargs(),
-            **group,
-        )
-        out, err, reason = communicate_until(proc, timeout, stop)
-        if reason is not None:
-            _kill_process_tree(proc)
-            try:
-                out, err = proc.communicate(timeout=10)
-            except subprocess.TimeoutExpired:
-                out, err = "", ""
-        returncode = proc.returncode
+        script_dir = None
+        if shell == _SHELL_POWERSHELL:
+            # A script file, not -Command/-EncodedCommand: no cmd.exe quoting layer,
+            # no 32 KB command-line limit, and stderr arrives as plain text (with
+            # -EncodedCommand it arrived as CLIXML). 5.1 reads a BOM-less script as
+            # the ANSI code page, hence utf-8-sig.
+            import tempfile
+
+            executable = _powershell_executable()
+            script_dir = tempfile.mkdtemp(prefix="opalabot-cmd-")
+            script = os.path.join(script_dir, "command.ps1")
+            with open(script, "w", encoding="utf-8-sig", newline="\r\n") as handle:
+                handle.write(_POWERSHELL_PRELUDE + command.replace("\r\n", "\n") + _POWERSHELL_EPILOGUE)
+            args, use_shell = [
+                executable, "-NoLogo", "-NoProfile", "-NonInteractive",
+                "-ExecutionPolicy", "Bypass", "-File", script,
+            ], False
+        else:
+            args, use_shell = command, True
+        try:
+            proc = subprocess.Popen(
+                args,
+                shell=use_shell,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                stdin=subprocess.DEVNULL,
+                cwd=get_project_path(),
+                env=environment_with_managed_tools(),
+                **utf8_text_kwargs(),
+                **group,
+            )
+            out, err, reason = communicate_until(proc, timeout, stop)
+            if reason is not None:
+                _kill_process_tree(proc)
+                try:
+                    out, err = proc.communicate(timeout=10)
+                except subprocess.TimeoutExpired:
+                    out, err = "", ""
+            returncode = proc.returncode
+        finally:
+            if script_dir is not None:
+                import shutil
+
+                shutil.rmtree(script_dir, ignore_errors=True)
     if reason == "Stopped":
         # Nobody reads this: the call awaiting the tool was cancelled.
         raise ValueError("Error: The command was stopped because the agent turn was interrupted.")
@@ -1857,14 +2147,26 @@ def _run_captured(command: str, timeout_seconds) -> str:
         "stderr": _fit_command_output(err, "stderr"),
         "exit_code": returncode,
     }
+    if shell == _SHELL_POWERSHELL and returncode:
+        hint = _powershell_hint(command, err)
+        if hint:
+            result["hint"] = hint
     return json.dumps({"result": json.dumps(result, indent=2)})
 
 
 @opalabot_tool(name="run_command", is_safe=False, description=_run_cmd_desc)
-def run_command(command: str, timeout_seconds: int = _COMMAND_TIMEOUT_DEFAULT) -> str:
+def run_command(command: str, timeout_seconds: int = _COMMAND_TIMEOUT_DEFAULT, shell: str = "") -> str:
+    from .sandbox_config import is_enabled as sandbox_is_enabled
+
+    chosen = _command_shell(shell, windows=os.name == "nt", sandbox=sandbox_is_enabled())
+    if chosen == _SHELL_CMD:
+        _refuse_multiline_cmd(command)
     AGENT_PROGRESS.update("run_command", f"$ {_preview(command)}")
     try:
-        return _run_captured(command, timeout_seconds)
+        return _run_captured(
+            command, timeout_seconds,
+            shell=_SHELL_POWERSHELL if chosen == _SHELL_POWERSHELL else None,
+        )
     except ValueError:
         raise
     except Exception as e:
@@ -1996,7 +2298,7 @@ async def run_interactive_command(command: str) -> str:
         "or read_content_pos(path, start_pos, end_pos) instead. "
         "Use offset to page matches, context_lines for surrounding text, include_logs for build logs, "
         "and include_hidden for hidden directories. Use this to locate sections, labels, definitions, or other markers before "
-        "calling read_content_pos or replace_content_range."
+        "reading them with read_content_pos or changing them."
     ),
 )
 def search_code(
@@ -2309,9 +2611,11 @@ def write_content_pos(path: str, content: str, pos: int) -> str:
     name="replace_content_range",
     is_safe=False,
     description=(
-        "Replace an inclusive 1-indexed line range in an existing file. "
-        "Use this for surgical edits to large files instead of rewriting the entire file. "
-        "Pass an empty content string to delete the selected lines."
+        "Replace an inclusive 1-indexed line range in an existing file. Whole lines are "
+        "replaced, so the range must be lines you have just read and must cover whole "
+        "blocks: a range that ends inside a paragraph or sentence leaves its rest behind. "
+        "Pass an empty content string to delete the selected lines. Returns the region "
+        "with line numbers, including the lines after the range."
     )
 )
 def replace_content_range(path: str, start_pos: int, end_pos: int, content: str) -> str:
@@ -2363,6 +2667,9 @@ def replace_content_range(path: str, start_pos: int, end_pos: int, content: str)
 
         before = "".join(lines)
         lines[start_idx:end_idx] = replacement_lines
+        updated = "".join(lines)
+        region_at = len("".join(lines[:start_idx]))
+        region_len = len("".join(replacement_lines))
 
         with open(resolved, "w", encoding="utf-8", newline="") as f:
             f.writelines(lines)
@@ -2373,9 +2680,14 @@ def replace_content_range(path: str, start_pos: int, end_pos: int, content: str)
             pass
 
         _note_file_seen(resolved)
+        # The lines after the range are part of the region shown: a range that
+        # ended inside a paragraph leaves the rest of it there, and seeing it
+        # now is the only chance to notice.
         return (
             f"Successfully replaced lines {start_pos}-{end_pos} "
-            f"in {_preview(resolved)}."
+            f"in {_preview(resolved)}. The region now reads (the lines after it included; "
+            "if one continues the text you replaced, fix it now):\n"
+            + _edit_snippet(updated, min(region_at, max(0, len(updated) - 1)), region_len)
         ) + _syntax_note(resolved, before)
     except Exception as e:
         raise ValueError(f"Error replacing content in {_preview(resolved)}: {e}")
@@ -2538,7 +2850,54 @@ def _text_before_write(path: str) -> str | None:
         return None
 
 
+# A LaTeX accent command: \'o, \`a, \^e, \~o, \"u (braced or not) and \c{c}.
+# Not after another backslash (\\' is a line break and a quote), and not the
+# empty-group forms (\~{} or \^{}) that typeset the symbol itself.
+_LATEX_ACCENT_RE = re.compile(r"(?<!\\)\\(?:['`^~\"]\{?[A-Za-z]|c\{[A-Za-z]\}|c [A-Za-z])")
+
+
+def _latex_accent_note(path: str, before: str | None) -> str:
+    """A reminder when a write added LaTeX accent commands to a .tex file.
+
+    The engine (Tectonic) reads UTF-8, so the accented character itself is the
+    reliable spelling; models that write the old commands often pick the wrong
+    one (``Limita\\'oes`` typesets as "Limitaóes"). Advice only: the file is
+    written as sent.
+    """
+    if Path(path).suffix.lower() not in (".tex", ".sty", ".cls", ".bib"):
+        return ""
+    try:
+        after = _read_text_file(path)
+    except Exception:
+        return ""
+    found = list(_LATEX_ACCENT_RE.finditer(after))
+    if len(found) <= len(_LATEX_ACCENT_RE.findall(before or "")):
+        return ""
+    # Name the lines this write brought in, not commands the file already had.
+    lines = after.split("\n")
+    old_lines = set((before or "").replace("\r\n", "\n").split("\n"))
+    numbers = []
+    for m in found:
+        number = _line_of(after, m.start())
+        if lines[number - 1] not in old_lines and number not in numbers:
+            numbers.append(number)
+    if not numbers:
+        numbers = list(dict.fromkeys(_line_of(after, m.start()) for m in found))
+    examples = "; ".join(f"line {n}: {_clip_line(lines[n - 1].strip())}" for n in numbers[:3])
+    return (
+        f"\nAccent commands: {os.path.basename(path)} now has {len(found)} LaTeX accent "
+        f"command(s) ({examples}). The LaTeX engine reads UTF-8: write the accented "
+        "characters themselves (ç, ã, õ, é) rather than \\c{c}, \\~a, \\~o, \\'e, which "
+        "are easy to get wrong; check these words."
+    )
+
+
 def _syntax_note(path: str, before: str | None) -> str:
+    """The notes a write tool appends: a broken parse, and LaTeX accent commands."""
+    return _parse_note(path, before) + _latex_accent_note(path, before)
+
+
+def _parse_note(path: str, before: str | None) -> str:
     """A warning when the write left *path* unparseable and *before* parsed.
 
     *before* is the file's text before the write, or None for a new file.
@@ -2655,6 +3014,250 @@ def _whitespace_insensitive_lines(text: str, old: str) -> list[int]:
     return hits
 
 
+# A matching start or end shorter than this says nothing about where the
+# passage is, so it is not reported.
+_DIVERGENCE_MIN_CHARS = 20
+_DIVERGENCE_LINE_CHARS = 160
+
+
+def _longest_part_in(text: str, old: str, from_end: bool) -> int:
+    """Length of the longest prefix (or suffix) of *old* that occurs in *text*.
+
+    Occurrence is monotone in the length -- a part of an occurring prefix also
+    occurs -- so a binary search needs about log2(len(old)) substring searches.
+    """
+    lo, hi = 0, len(old)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        part = old[-mid:] if from_end else old[:mid]
+        if part in text:
+            lo = mid
+        else:
+            hi = mid - 1
+    return lo
+
+
+def _clip_line(line: str) -> str:
+    line = line.rstrip("\r")
+    return line if len(line) <= _DIVERGENCE_LINE_CHARS else line[:_DIVERGENCE_LINE_CHARS] + " …"
+
+
+def _divergence_hint(text: str, old: str) -> str:
+    """Where an edit_file passage that does not occur stops matching the file.
+
+    Both texts use LF line breaks. The lines are quoted as they are, not
+    escaped, so the model compares them with what it sent. Used only to explain
+    the refusal; the edit itself never matches loosely.
+    """
+    prefix = _longest_part_in(text, old, from_end=False)
+    if prefix >= _DIVERGENCE_MIN_CHARS and old[:prefix].strip():
+        at = text.find(old[:prefix])
+        pos = at + prefix
+        line_no = _line_of(text, pos)
+        again = f"read lines {max(1, line_no - 3)}-{line_no + 3} again with read_content_pos"
+        repeated = (
+            " (that matching start also occurs further on; the first occurrence is shown)"
+            if text.find(old[:prefix], at + 1) >= 0 else ""
+        )
+        old_line_start = old.rfind("\n", 0, prefix) + 1
+        old_line_end = old.find("\n", prefix)
+        old_line = old[old_line_start:old_line_end if old_line_end >= 0 else len(old)]
+        if pos >= len(text):
+            return (
+                f" old_string matches the end of the file for its first {prefix:,} of "
+                f"{len(old):,} characters, then continues past the end of the file{repeated}. "
+                f"It continues with:\n{_clip_line(old_line)}\n"
+                f"The file has nothing more: {again} and copy the passage exactly."
+            )
+        line_start = text.rfind("\n", 0, pos) + 1
+        line_end = text.find("\n", pos)
+        file_line = text[line_start:line_end if line_end >= 0 else len(text)]
+        return (
+            f" old_string matches the file for its first {prefix:,} of {len(old):,} "
+            f"characters, then differs at line {line_no}, column {pos - line_start + 1}{repeated}. "
+            f"The file's line {line_no} reads:\n{line_no}\t{_clip_line(file_line)}\n"
+            f"where old_string has:\n{_clip_line(old_line)}\n"
+            f"Copy the passage as the file has it: {again}."
+        )
+    suffix = _longest_part_in(text, old, from_end=True)
+    if suffix >= _DIVERGENCE_MIN_CHARS and old[-suffix:].strip():
+        line_no = _line_of(text, text.find(old[-suffix:]))
+        return (
+            f" The start of old_string does not occur in the file, but its last {suffix:,} "
+            f"of {len(old):,} characters do, from line {line_no}: the text before that "
+            "differs. If you read the file before a later write, yours included, that read "
+            "is out of date. Read the passage again with read_content_pos and copy it exactly."
+        )
+    return (
+        " Neither the start nor the end of old_string occurs in the file. If you read the "
+        "file before a later write, yours included, that read is out of date. Read the "
+        "current text with read_content_pos (search_code finds the line) and copy the "
+        "passage exactly, including indentation."
+    )
+
+
+_LINE_NUMBER_PREFIX_RE = re.compile(r"^ *\d+\t")
+
+
+def _has_line_number_prefixes(old: str) -> bool:
+    """True when every non-blank line of *old* starts with a copied `N<TAB>` prefix."""
+    lines = [line for line in old.split("\n") if line.strip()]
+    return bool(lines) and all(_LINE_NUMBER_PREFIX_RE.match(line) for line in lines)
+
+
+# ── Assisted editing: the passages edit_file accepts besides an exact one ────
+# Only for a model with `edit_assist` on, and only when exactly one passage of
+# the file fits: escapes a model copied from a JSON view of the text, or
+# indentation and trailing spaces it got wrong. new_string gets the same
+# correction, and the result says which one was made. Authorized by the user
+# as an exception to the no-semantic-fallback rule (CLAUDE.md 1.1).
+
+_UNICODE_ESCAPE_RE = re.compile(r"\\u([0-9a-fA-F]{4})")
+
+
+def _decode_unicode_escapes(value: str) -> str:
+    return _UNICODE_ESCAPE_RE.sub(lambda m: chr(int(m.group(1), 16)), value)
+
+
+def _escape_variants(old: str, new: str) -> list[tuple[str, str, str]]:
+    """(old, new, what was corrected) for each escape correction *old* could need."""
+    variants = []
+    has_unicode = bool(_UNICODE_ESCAPE_RE.search(old))
+    has_doubled = "\\\\" in old
+    if has_unicode:
+        variants.append((
+            _decode_unicode_escapes(old), _decode_unicode_escapes(new),
+            "decoding \\uXXXX escapes into the characters they stand for",
+        ))
+    if has_doubled:
+        variants.append((
+            old.replace("\\\\", "\\"), new.replace("\\\\", "\\"),
+            "turning doubled backslashes into single ones",
+        ))
+    if has_unicode and has_doubled:
+        variants.append((
+            _decode_unicode_escapes(old).replace("\\\\", "\\"),
+            _decode_unicode_escapes(new).replace("\\\\", "\\"),
+            "decoding \\uXXXX escapes and turning doubled backslashes into single ones",
+        ))
+    return variants
+
+
+def _leading_space(line: str) -> str:
+    return line[:len(line) - len(line.lstrip(" \t"))]
+
+
+def _indent_tolerant_match(text: str, old: str, new: str) -> tuple[int, int, str] | None:
+    """The one run of whole lines of *text* that *old* matches up to indentation.
+
+    Lines are compared without their leading and trailing whitespace; the space
+    inside a line must match. The indentation must be off by the same prefix on
+    every line, which is then added to (or removed from) new_string's lines.
+    Returns (start, end, replacement) or None. Raises when several runs match.
+    """
+    old_lines = old.split("\n")
+    lead = trail = 0
+    while old_lines and not old_lines[0].strip():
+        old_lines.pop(0)
+        lead += 1
+    while old_lines and not old_lines[-1].strip():
+        old_lines.pop()
+        trail += 1
+    if not old_lines:
+        return None
+    wanted = [line.strip() for line in old_lines]
+    file_lines = text.split("\n")
+    hits = [
+        i for i in range(len(file_lines) - len(wanted) + 1)
+        if file_lines[i].strip() == wanted[0]
+        and all(file_lines[i + k].strip() == wanted[k] for k in range(1, len(wanted)))
+    ]
+    if not hits:
+        return None
+    if len(hits) > 1:
+        raise ValueError(
+            "Error: old_string does not occur exactly, and ignoring indentation it occurs "
+            f"{len(hits)} times (starting at lines {', '.join(str(i + 1) for i in hits[:5])}). "
+            "Include more surrounding lines to make it unique, copied as the file has them."
+        )
+    first = hits[0]
+    window = file_lines[first:first + len(wanted)]
+    pairs = [(_leading_space(f), _leading_space(o)) for f, o in zip(window, old_lines) if o.strip()]
+    # The file's indentation is old_string's plus one fixed prefix (add it to
+    # new_string), or old_string's minus one (remove it), or the same.
+    add = remove = ""
+    if not all(f == o for f, o in pairs):
+        added = {f[:len(f) - len(o)] for f, o in pairs if f.endswith(o)}
+        removed = {o[:len(o) - len(f)] for f, o in pairs if o.endswith(f)}
+        if len(added) == 1 and all(f.endswith(o) for f, o in pairs):
+            add = added.pop()
+        elif len(removed) == 1 and all(o.endswith(f) for f, o in pairs):
+            remove = removed.pop()
+        else:
+            return None
+
+    new_lines = new.split("\n")
+    for _ in range(lead):
+        if new_lines and not new_lines[0].strip():
+            new_lines.pop(0)
+    for _ in range(trail):
+        if new_lines and not new_lines[-1].strip():
+            new_lines.pop()
+    if add:
+        new_lines = [add + line if line.strip() else line for line in new_lines]
+    elif remove:
+        new_lines = [line[len(remove):] if line.startswith(remove) else line for line in new_lines]
+
+    start = sum(len(line) + 1 for line in file_lines[:first])
+    end = start + len("\n".join(window))
+    return start, end, "\n".join(new_lines)
+
+
+def _assisted_match(text: str, old: str, new: str) -> tuple[int, int, str, str] | None:
+    """Where an assisted edit_file applies when *old* does not occur exactly.
+
+    Tries the escape corrections first (an exact, unique match of the corrected
+    passage), then indentation and trailing spaces, on the passage as sent and
+    on each escape correction. Returns (start, end, replacement, what was
+    corrected), or None when no single passage fits. Raises on an ambiguity.
+    """
+    variants = _escape_variants(old, new)
+    for cand_old, cand_new, how in variants:
+        count = text.count(cand_old)
+        if count == 1:
+            at = text.find(cand_old)
+            return at, at + len(cand_old), cand_new, how
+        if count > 1:
+            raise ValueError(
+                f"Error: old_string does not occur exactly; after {how} it occurs {count} "
+                "times. Include more surrounding lines to make it unique."
+            )
+    for cand_old, cand_new, how in [(old, new, "")] + variants:
+        found = _indent_tolerant_match(text, cand_old, cand_new)
+        if found:
+            what = "ignoring differences in indentation and trailing spaces"
+            return (*found, f"{how} and {what}" if how else what)
+    return None
+
+
+def _refuse_unread_for_edit(path: str) -> None:
+    """An assisted model edits only what it read, as the file is now."""
+    key = os.path.normcase(os.path.abspath(path))
+    with _SEEN_FILES_LOCK:
+        seen = _SEEN_FILES.get(key)
+    if seen is None:
+        raise ValueError(
+            f"Error: read {_preview(path)} before editing it. Call read_file (or search_code, "
+            "then read_content_pos) and copy old_string from what it returns. Nothing was written."
+        )
+    if _file_stamp(path) != seen:
+        raise ValueError(
+            f"Error: {_preview(path)} changed since you last read it (saved in the editor, or "
+            "changed by a command or a sync). Read it again and copy old_string from the "
+            "current text. Nothing was written."
+        )
+
+
 @opalabot_tool(
     name="edit_file",
     is_safe=False,
@@ -2701,6 +3304,9 @@ def edit_file(path: str, old_string: str, new_string: str, replace_all: bool = F
         )
     if old_string == new_string:
         raise ValueError("Error: old_string and new_string are identical, so there is nothing to change.")
+    assisted = _edit_assist_active()
+    if assisted:
+        _refuse_unread_for_edit(resolved)
 
     with open(resolved, "rb") as f:
         data = f.read()
@@ -2719,16 +3325,42 @@ def edit_file(path: str, old_string: str, new_string: str, replace_all: bool = F
         new = new.replace("\r\n", "\n").replace("\n", "\r\n")
         count = text.count(old)
 
+    # Assisted editing (PROJECT_DESIGN 2.7): for a model with `edit_assist`
+    # on, a passage that matches exactly once after correcting escapes or
+    # indentation is edited, and the result says what was corrected. A file with
+    # mixed line breaks is matched exactly only, since writing it back through
+    # LF would change lines the edit never touched.
+    assisted_how = ""
+    if count == 0 and assisted:
+        crlf = "\r\n" in text
+        if not (crlf and "\n" in text.replace("\r\n", "")):
+            work = text.replace("\r\n", "\n") if crlf else text
+            found = _assisted_match(
+                work, old_string.replace("\r\n", "\n"), new_string.replace("\r\n", "\n"),
+            )
+            if found:
+                start, end, replacement, assisted_how = found
+                updated_lf = work[:start] + replacement + work[end:]
+                updated = updated_lf.replace("\n", "\r\n") if crlf else updated_lf
+                snippet = _edit_snippet(updated_lf, start, len(replacement))
+                count = 1
+
     if count == 0:
-        near = _whitespace_insensitive_lines(text.replace("\r\n", "\n"), old_string)
-        hint = (
-            " A passage that differs only in indentation or spacing starts at line "
-            + ", ".join(str(n) for n in near)
-            + "; read those lines with read_content_pos and copy the text exactly."
-            if near else
-            " Read the current text with read_content_pos (search_code finds the line) and "
-            "copy the passage exactly, including indentation."
-        )
+        text_lf = text.replace("\r\n", "\n")
+        near = _whitespace_insensitive_lines(text_lf, old_string)
+        if _has_line_number_prefixes(old_string):
+            hint = (
+                " Its lines start with a line number and a tab, as the read tools show them; "
+                "those are not part of the file. Remove them from old_string and new_string."
+            )
+        elif near:
+            hint = (
+                " A passage that differs only in indentation or spacing starts at line "
+                + ", ".join(str(n) for n in near)
+                + "; read those lines with read_content_pos and copy the text exactly."
+            )
+        else:
+            hint = _divergence_hint(text_lf, old_string.replace("\r\n", "\n"))
         raise ValueError(f"Error: old_string does not occur in {_preview(resolved)}.{hint}")
     if count > 1 and not replace_all:
         starts, at = [], -1
@@ -2743,8 +3375,10 @@ def edit_file(path: str, old_string: str, new_string: str, replace_all: bool = F
             "lines to make it unique, or set replace_all to true to change every occurrence."
         )
 
-    first_at = text.find(old)
-    updated = text.replace(old, new) if replace_all else text[:first_at] + new + text[first_at + len(old):]
+    if not assisted_how:
+        first_at = text.find(old)
+        updated = text.replace(old, new) if replace_all else text[:first_at] + new + text[first_at + len(old):]
+        snippet = _edit_snippet(updated, first_at, len(new))
     try:
         encoded = bom + updated.encode(encoding)
     except UnicodeEncodeError as e:
@@ -2763,9 +3397,14 @@ def edit_file(path: str, old_string: str, new_string: str, replace_all: bool = F
         pass
 
     what = f"Replaced {count} occurrences" if count > 1 else "Edited"
+    corrected = (
+        f" old_string did not occur exactly; it matched one passage after {assisted_how}, "
+        "and new_string was corrected the same way. Check the region below."
+        if assisted_how else ""
+    )
     return (
-        f"{what} in {_preview(resolved)}. The edited region now reads:\n"
-        + _edit_snippet(updated, first_at, len(new))
+        f"{what} in {_preview(resolved)}.{corrected} The edited region now reads:\n"
+        + snippet
         + _syntax_note(resolved, text)
     )
 
@@ -2857,6 +3496,9 @@ def read_content_pos(path: str, start_pos: int, end_pos: int) -> str:
             # line); still make forward progress instead of returning nothing.
             content = content[:budget_chars]
             line_truncated = True
+
+        if _edit_assist_active():
+            content = _number_lines(content, first=start_pos)
 
         actual_end_pos = end_idx
         remaining_lines = total_lines - end_idx
@@ -3373,7 +4015,7 @@ def _load_editor_state(project_path: str) -> dict:
         "'the selected text', 'fix this here' — so you act on what they are looking at instead "
         "of guessing. Pass include_content=True to also get the focused tab's live buffer, which "
         "reflects edits the user has not saved to disk yet; when the saved file is what you need, "
-        "read it with read_file instead."
+        "read the file on disk instead."
     ),
 )
 def get_editor_state(include_content: bool = False) -> str:
@@ -3547,7 +4189,7 @@ def _line_count(path: str) -> int:
         "editor to that line. With focus=true (the default) the file becomes the visible tab and "
         "the editor is brought on screen; with focus=false it is only added as a background tab "
         "and the user's view is left alone. The user's keyboard focus is never moved. This changes "
-        "only what the window shows: it neither reads the file for you (use read_file) nor "
+        "only what the window shows: it neither reads the file for you nor "
         "modifies it. Files the IDE has no tab for (images, archives, office documents) are refused."
     ),
 )
@@ -3744,7 +4386,7 @@ _TERMINAL_MAX_LINES = 400
     is_safe=True,
     description=(
         "Read the last lines of the user's main IDE terminal, as plain text: the output of a server "
-        "or build started there with run_background_command, or of commands the user ran "
+        "or build running there, or of commands the user ran "
         "themselves. `lines` is how many lines from the bottom to return "
         f"(default {_TERMINAL_DEFAULT_LINES}, at most {_TERMINAL_MAX_LINES}). It only reads; it "
         "never types into the terminal or starts one."

@@ -11,7 +11,8 @@
 // buffer or read the file from the (stubbed) API. `window.__open` switches
 // files the way an agent's `open_file` does, without a click that would take
 // the keyboard focus away from Monaco. `window.__setCached` stands in for the
-// agent sync updating a hidden tab's buffer after a write.
+// agent sync updating a hidden tab's buffer after a write, `window.__setContent`
+// for it replacing the open tab's buffer.
 // ─────────────────────────────────────────────────────────────────────────────
 
 import React, { useCallback, useRef, useState } from 'react';
@@ -83,6 +84,9 @@ function Host() {
 
   window.__open = handleFileSelect;
   window.__setCached = (filePath, content) => setFileContents(prev => ({ ...prev, [filePath]: content }));
+  // The app's reconciliation after an agent wrote the open file: the buffer is
+  // replaced from outside the editor, whatever holds the keyboard focus.
+  window.__setContent = (content) => setFileContent(content);
   window.__editor = () => {
     const editor = editorRef.current;
     const model = editor?.getModel?.();

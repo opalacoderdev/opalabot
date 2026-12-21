@@ -9,8 +9,8 @@ import { createFileSaveQueue } from '../fileSave.js';
 // live-buffer checks, which pure snapshot-helper tests alone cannot cover.
 const app = fs.readFileSync(new URL('../../App.jsx', import.meta.url), 'utf8');
 const handler = app.slice(app.indexOf('  const saveFile = async'), app.indexOf('  useEffect(() => { saveFileRef.current = saveFile; }'));
-function editor() {
-  const state = { project: '/project', file: 'a.txt', content: 'old', buffers: { 'a.txt': 'old' }, saving: false };
+function editor({ deleted = [], confirmAnswer = false } = {}) {
+  const state = { project: '/project', file: 'a.txt', content: 'old', buffers: { 'a.txt': 'old' }, saving: false, asked: [], deleted: new Set(deleted) };
   const requests = [];
   const diskFileContentsRef = { current: {} };
   const fileContentRef = { current: state.content };
@@ -27,6 +27,10 @@ function editor() {
     filePathKey: path => path, sameFilePath: (a, b) => a === b,
     addLog() {}, t() {}, gitQuerySuffix() {}, setOriginalFileContents() {},
     fetchGitStatus() {}, fetchProblems() {}, setTriggerCompileRequest() {},
+    markerPathKey: path => path,
+    deletedOnDiskFilesRef: { get current() { return state.deleted; } },
+    markDeletedOnDisk: (path, value) => { if (value) state.deleted.add(path); else state.deleted.delete(path); },
+    showConfirm: async (message) => { state.asked.push(message); return confirmAnswer; },
     fetch: async (url, options) => {
       if (url !== '/api/file/write') return { ok: true, json: async () => ({}) };
       return new Promise(resolve => requests.push({
@@ -108,4 +112,36 @@ test('a failed save does not stop subsequent saves or mark its contents saved', 
   assert.deepEqual(e.diskFileContentsRef.current, {});
   const next = e.save(); await setImmediate();
   e.requests[1].finish(); assert.equal(await next, true);
+});
+
+test('saving a file deleted on disk asks first, and cancelling writes nothing', async () => {
+  const e = editor({ deleted: ['a.txt'], confirmAnswer: false });
+  const saved = await e.save();
+  assert.equal(saved, false);
+  assert.equal(e.state.asked.length, 1);
+  assert.equal(e.requests.length, 0);
+  assert.ok(e.state.deleted.has('a.txt'));
+});
+
+test('confirming writes the file even when its text matches the last disk copy', async () => {
+  // The baseline is kept when a file disappears, so the editor text usually
+  // equals it: the "already on disk" shortcut must not skip this write.
+  const e = editor({ deleted: ['a.txt'], confirmAnswer: true });
+  e.diskFileContentsRef.current['a.txt'] = 'old';
+  const saving = e.save();
+  for (let i = 0; i < 5 && !e.requests.length; i += 1) await setImmediate();
+  assert.equal(e.requests.length, 1);
+  assert.equal(e.requests[0].submitted.content, 'old');
+  e.requests[0].finish();
+  assert.equal(await saving, true);
+  assert.ok(!e.state.deleted.has('a.txt'));
+});
+
+test('a file that is on disk saves without a question', async () => {
+  const e = editor();
+  const saving = e.save();
+  await setImmediate();
+  assert.equal(e.state.asked.length, 0);
+  e.requests[0].finish();
+  assert.equal(await saving, true);
 });

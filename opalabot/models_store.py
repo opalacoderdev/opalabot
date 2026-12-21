@@ -58,7 +58,7 @@ RESERVED_EXTRA_MODEL_PARAM_NAMES = frozenset({
     "input_cost_per_token", "output_cost_per_token", "input_cost_per_second",
     "output_cost_per_second",
     "supports_thinking", "requires_single_system_message", "prompt_profile",
-    "prompt_features", "orchestrator_policy", "supports_image_generation", "image_route", "num_ctx",
+    "prompt_features", "orchestrator_policy", "edit_assist", "supports_image_generation", "image_route", "num_ctx",
     "discovered_num_ctx",
     "supports_speech_synthesis", "speech_route",
     "supported_reasoning_efforts",
@@ -163,6 +163,9 @@ def normalize_model_entry(model: Dict[str, Any]) -> Dict[str, Any]:
     # worker has no run_skill and therefore nothing to delegate to.
     _policy = str(entry.get("orchestrator_policy", "") or "direct").strip().lower()
     entry["orchestrator_policy"] = _policy if _policy in ("direct", "delegate") else "direct"
+    # Assisted editing (config.model_edit_assist): an opt-in for models that
+    # copy text poorly. Stored in extra_json, like any field without a column.
+    entry["edit_assist"] = bool(entry.get("edit_assist", False))
     entry["is_default"] = bool(entry.get("is_default", False))
     _num_ctx = entry.get("num_ctx")
     try:

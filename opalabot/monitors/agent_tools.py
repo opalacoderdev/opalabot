@@ -304,7 +304,7 @@ def build_monitor_tools():
             "action='resume_chat', with resume_prompt saying what to do when woken. This chat is woken "
             "with a [Monitor event] message when the condition holds, or when max_checks/ttl run out. "
             "After registering, END YOUR TURN with one sentence telling the user what you are waiting for.\n"
-            "The wake-up turn runs unattended: it cannot ask the user anything (no ask_question, no approvals), so "
+            "The wake-up turn runs unattended: it cannot ask the user anything (no questions, no approvals), so "
             "resume_prompt must contain every detail needed to finish the task and report in the chat.\n"
             "wake_in: 'same_chat' (default) wakes THIS chat, with this conversation and your working memory -- "
             "use it to continue a task. 'new_chat' opens a fresh chat in this project for every wake-up and "
@@ -487,8 +487,8 @@ def build_monitor_tools():
 #: (PROJECT_DESIGN 2.8).
 MONITORS_PROMPT_BLOCK = (
     "\n## Monitors: waiting and watching in the background\n"
-    "When a task depends on something that finishes later (a long build, a download, a job you "
-    "started with run_background_command), do not poll it in a loop and do not keep the turn open: "
+    "When a task depends on something that finishes later (a long build, a download, a job "
+    "running in the background), do not poll it in a loop and do not keep the turn open: "
     "register a monitor with register_monitor, tell the user in one sentence what you are waiting "
     "for, and end your turn. When the user asks to be told about something later (a price, a page, "
     "a file, a condition), register one that notifies them. Settle the details with the user BEFORE "

@@ -51,6 +51,7 @@ export default function EditorPanel({
   fileContent,
   originalFileContents,
   unsavedFiles,
+  deletedOnDiskFiles,
   agentChangedFiles,
   isSaving,
   theme,
@@ -919,6 +920,10 @@ export default function EditorPanel({
   const pendingEditorValueRef = useRef(null);
   const pendingEditorFileRef = useRef(null);
   const pendingEditorChangeTimerRef = useRef(null);
+  // The last text the editor committed from the user's typing. A buffer equal
+  // to it is that typing coming back, which the model already holds (and may
+  // be ahead of); any other new buffer came from outside the editor.
+  const lastEditorCommitRef = useRef(null);
 
   // ── Side-by-side preview scrolling ──────────────────────────────────────
   // The two panes are linked proportionally: the Markdown renderer produces no
@@ -983,6 +988,7 @@ export default function EditorPanel({
     const nextValue = pendingEditorValueRef.current;
     pendingEditorValueRef.current = null;
     pendingEditorFileRef.current = null;
+    lastEditorCommitRef.current = nextValue;
     setFileContent(nextValue);
   }, [setFileContent]);
 
@@ -1109,25 +1115,34 @@ export default function EditorPanel({
     if (hadTextFocus) editor.focus();
   }, []);
 
-  // The file whose buffer the Monaco model was last brought in line with.
+  // The file whose buffer the Monaco model was last brought in line with, and
+  // the buffer the sync below last saw.
   const syncedEditorFileRef = useRef(null);
+  const syncedEditorContentRef = useRef(null);
 
   useEffect(() => {
     if (isDiffMode || isRichTextMode || isWysiwygMode || isPreviewMode) return;
     const editor = localEditorRef.current;
     if (!editor) return;
     // While the user types, the model is ahead of `fileContent` (it is
-    // committed on a debounce), so a focused editor or a pending commit is left
-    // alone. A file switch is not typing: the model now on screen is the new
-    // file's — one Monaco kept from an earlier visit, possibly older than the
-    // buffer — and must show that file's buffer even when the switch did not
-    // take the focus away, as when an agent's open_file swaps the tab under
-    // the user's cursor.
+    // committed on a debounce), so the user's own commits coming back, and a
+    // re-run for another reason while a commit is pending, leave the model
+    // alone. A buffer that changed for any other reason came from outside the
+    // editor — the agent wrote the file, the disk changed, the user chose a
+    // version — and is shown even while the editor has the keyboard focus. The
+    // focus used to be the test, and Monaco kept showing the old text after an
+    // agent write while the cursor sat in it: the next write then read that
+    // stale text as the user's unsaved edits, and saving it put the old text
+    // back over the agent's file. A file switch is not typing either: the model
+    // now on screen is the new file's — one Monaco kept from an earlier visit,
+    // possibly older than the buffer — and must show that file's buffer.
     const switchedFile = syncedEditorFileRef.current !== selectedFile;
+    const contentChanged = syncedEditorContentRef.current !== fileContent;
     syncedEditorFileRef.current = selectedFile;
+    syncedEditorContentRef.current = fileContent;
     if (!switchedFile) {
-      if (editor.hasTextFocus?.()) return;
-      if (pendingEditorValueRef.current !== null) return;
+      if (!contentChanged && (editor.hasTextFocus?.() || pendingEditorValueRef.current !== null)) return;
+      if (contentChanged && fileContent === lastEditorCommitRef.current) return;
     }
     syncEditorValue(editor, fileContent);
   }, [fileContent, isDiffMode, isRichTextMode, isWysiwygMode, isPreviewMode, selectedFile, syncEditorValue]);
@@ -1806,6 +1821,7 @@ export default function EditorPanel({
           {openFiles.map(filePath => {
             const isActive = filePath === selectedFile;
             const isUnsaved = Boolean(unsavedFiles?.has(markerPathKey(filePath)));
+            const isDeletedOnDisk = Boolean(deletedOnDiskFiles?.has(markerPathKey(filePath)));
             const isAgentChanged = hasAgentChanges(agentChangedFiles, filePath, false);
 
             return (
@@ -1822,8 +1838,12 @@ export default function EditorPanel({
               >
                 <span
                   className="vscode-tab-label"
-                  title={filePath}
-                  style={{ color: isActive ? '#ffffff' : 'var(--vscode-text-subtle)' }}
+                  title={isDeletedOnDisk ? `${filePath} (${t('app.deletedOnDiskTab', 'Deleted on disk')})` : filePath}
+                  style={{
+                    color: isActive ? '#ffffff' : 'var(--vscode-text-subtle)',
+                    textDecoration: isDeletedOnDisk ? 'line-through' : undefined,
+                  }}
+                  data-deleted-on-disk={isDeletedOnDisk ? 'true' : undefined}
                 >
                   {filePath.replace(/\\/g, '/').split('/').pop()}
                   {isUnsaved && <span title={t('explorer.unsaved', 'Unsaved changes')}> *</span>}

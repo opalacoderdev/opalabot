@@ -451,6 +451,7 @@ def test_a_disabled_sandbox_runs_commands_locally(project):
     from opalabot.tools import run_command
 
     with patch("opalabot.docker_sandbox.run_in_sandbox") as sandbox:
-        out = json.loads(json.loads(_call(run_command, "echo hello local"))["result"])
+        out = json.loads(json.loads(_call(run_command, "echo hello_local"))["result"])
     sandbox.assert_not_called()
-    assert out["stdout"] == "hello local"
+    # One word: PowerShell (the Windows default) prints each echo argument on a line.
+    assert out["stdout"] == "hello_local"

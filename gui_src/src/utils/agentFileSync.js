@@ -9,10 +9,16 @@
 // - 'reload'   the buffer has no edits of its own (it equals the baseline, or
 //              already equals the new disk content): take the disk version;
 // - 'conflict' the buffer holds unsaved edits: only the user may decide which
-//              version survives. Nothing is discarded without asking.
+//              version survives. Nothing is discarded without asking;
+// - 'deleted'  the file is gone from disk: the buffer keeps its text, and the
+//              tab is marked so a save does not create the file again unasked.
+//
+// `disk` is the file's content, null when the file does not exist, undefined
+// when it could not be read (nothing is concluded from a failed read).
 
 /** What to do with one buffer once the file's new disk content is known. */
 export function agentWriteAction({ baseline, buffer, disk }) {
+  if (disk === null) return 'deleted';
   if (disk === undefined) return 'none';
   if (baseline !== undefined && disk === baseline) return 'none';
   if (buffer === undefined || buffer === disk) return 'reload';
@@ -53,8 +59,10 @@ export function projectRelativePath(path, projectPath, { caseInsensitive = false
  *   bufferOf(path)             live buffer content, undefined when none
  *   baselineOf(path) / setBaseline(path, content)   disk baseline
  *   samePath(a, b), pathKey(path), isBinary(path)
- *   readDisk(projectPath, path)       file content, undefined on failure
+ *   readDisk(projectPath, path)       file content, null when the file does not
+ *                                     exist, undefined when it could not be read
  *   apply(path, content)              replace the buffer with `content`
+ *   setDeleted(path, deleted)         mark or unmark a file missing from disk
  *   confirmLoad(path)                 ask the user; true = take the disk
  *   log(kind, path)                   'reloaded' | 'kept'
  *
@@ -79,6 +87,10 @@ export function createAgentFileSync(deps) {
         }
         const content = await deps.readDisk(projectPath, filePath);
         if (content === undefined || deps.getProjectPath() !== projectPath) return;
+        if (content === null) {
+          deps.setDeleted?.(filePath, true);
+          return;
+        }
         deps.setBaseline(filePath, content);
         deps.apply(filePath, content);
         deps.log('reloaded', filePath);
@@ -109,7 +121,10 @@ export function createAgentFileSync(deps) {
         buffer: deps.bufferOf(filePath),
         disk,
       });
-      if (action === 'none') return;
+      if (disk !== undefined) deps.setDeleted?.(filePath, action === 'deleted');
+      // The baseline stays what the tab last had on disk: a file the agent
+      // writes again later then reloads like any other write.
+      if (action === 'none' || action === 'deleted') return;
       // The baseline follows the disk either way, so a kept edit stays marked
       // unsaved and this write is not reported twice.
       deps.setBaseline(filePath, disk);

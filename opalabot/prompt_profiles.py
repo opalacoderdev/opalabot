@@ -65,6 +65,13 @@ HELPER_CONTRACT = (
 # only with the feature that grants it.
 # ---------------------------------------------------------------------------
 
+def _gated_examples(selected: set[str]) -> str:
+    """What the mode line names as the tools it gates: only what the model holds,
+    so a model without file or command tools is not told it has them."""
+    held = [what for fid, what in (("write", "file edits"), ("commands", "commands")) if fid in selected]
+    return f" ({', '.join(held)})" if held else ""
+
+
 def _detailed_mode_instructions(mode: str, features=()) -> str:
     selected = set(normalize_features(features))
     if mode == "plan":
@@ -83,14 +90,15 @@ def _detailed_mode_instructions(mode: str, features=()) -> str:
     if mode == "edit":
         return (
             "\n🚨 **SYSTEM ALERT: You are currently in 'edit' mode.**\n"
-            "INSTRUCTIONS: You should focus on editing files and answering questions. "
-            "Tools that write files or run commands show the user a confirmation dialog before they execute, "
+            "INSTRUCTIONS: "
+            + ("You should focus on editing files and answering questions. " if "write" in selected else "")
+            + f"Tools that change something{_gated_examples(selected)} show the user a confirmation dialog before they execute, "
             "so call them directly: do not ask for permission separately first, and if the user denies a tool, do not retry it.\n"
         )
     if mode == "auto":
         return (
             "\n🚨 **SYSTEM ALERT: You are currently in 'auto' mode.**\n"
-            "INSTRUCTIONS: Potentially dangerous tools (file edits, terminal execution) are pre-authorized without safety confirmation dialogs."
+            f"INSTRUCTIONS: Tools that change something{_gated_examples(selected)} are pre-authorized without safety confirmation dialogs."
             + (" However, this DOES NOT mean you should guess user preferences or avoid interaction. "
                "Use `ask_question` whenever collecting user choices, column selections, target formats, or ambiguous preferences will produce a better result."
                if "ask" in selected else "")
@@ -101,8 +109,10 @@ def _detailed_mode_instructions(mode: str, features=()) -> str:
 
 #: Marks a block of the chat-orchestrator's SKILL.md that is sent only with some
 #: features: ``<!-- if web|read -->`` opens it (any of the ids listed), ``<!-- endif -->``
-#: closes it. Blocks nest. ``tools`` stands for "the agent holds any tool".
-_IF_MARKER = re.compile(r"^\s*<!--\s*if\s+([\w|\s]+?)\s*-->\s*$")
+#: closes it. ``!write`` holds when ``write`` is not selected, so a passage can
+#: offer the route a model without that group really has. Blocks nest (a nested
+#: block needs both). ``tools`` stands for "the agent holds any tool".
+_IF_MARKER = re.compile(r"^\s*<!--\s*if\s+([\w|!\s]+?)\s*-->\s*$")
 _ENDIF_MARKER = re.compile(r"^\s*<!--\s*endif\s*-->\s*$")
 
 
@@ -121,11 +131,15 @@ def render_detailed_body(text: str, features, *, holds_tools: bool) -> str:
     for number, line in enumerate(str(text or "").splitlines(), start=1):
         opened = _IF_MARKER.match(line)
         if opened:
-            wanted = {part.strip() for part in opened.group(1).split("|") if part.strip()}
-            unknown = wanted - known
-            if unknown:
-                raise ValueError(f"line {number}: unknown feature in prompt marker: {sorted(unknown)}")
-            stack.append(bool(wanted & selected))
+            terms = [part.strip() for part in opened.group(1).split("|") if part.strip()]
+            ids = {term[1:].strip() if term.startswith("!") else term for term in terms}
+            unknown = ids - known
+            if unknown or any("!" in term.lstrip("!") or term == "!" for term in terms):
+                raise ValueError(f"line {number}: unknown feature in prompt marker: {sorted(unknown or terms)}")
+            stack.append(any(
+                (term[1:].strip() not in selected) if term.startswith("!") else (term in selected)
+                for term in terms
+            ))
             continue
         if _ENDIF_MARKER.match(line):
             if not stack:
@@ -171,7 +185,7 @@ _FULL_WORKER_TOOL_GUIDANCE = {
     "write_file": "Creates or overwrites a file in your scratch area (.opalabot/ inside the project). NEVER use run_command with echo/cat to write files.",
     "edit_file": "Replaces an exact, unique passage of an existing file, found by its text rather than by line numbers. Use it for most changes to existing files: copy the passage exactly as read, with enough surrounding lines to be unique.",
     "write_content_pos": "Inserts content before a specific 1-indexed line in an existing file.",
-    "replace_content_range": "Replaces an inclusive 1-indexed line range in an existing file. Use it for surgical edits to large files.",
+    "replace_content_range": "Replaces an inclusive 1-indexed line range in an existing file. Use it only to replace or delete whole blocks whose lines you have just read; for other changes use edit_file.",
     "create_docx_file": "Creates a Word .docx file from Markdown-like text. Use it instead of writing raw binary DOCX content.",
     "create_pptx_file": "Creates a PowerPoint .pptx file from a JSON slide outline. Use it instead of writing raw binary PPTX content.",
     "convert_office_document": "Converts an office document to another office format or to PDF with the user's LibreOffice.",
@@ -290,12 +304,14 @@ def _light_achievements_instructions() -> str:
 
 
 def _concise_mode_instructions(mode: str, features=()) -> str:
+    selected = set(normalize_features(features))
     if mode == "plan":
         return "\nMode: plan. No file writes or commands. Investigate with the tools you have, then call create_plan.\n"
     if mode == "edit":
-        return "\nMode: edit. Write and command tools ask the user to confirm on their own: call them directly, and do not retry a denied tool.\n"
+        return (f"\nMode: edit. Tools that change something{_gated_examples(selected)} ask the user to "
+                "confirm on their own: call them directly, and do not retry a denied tool.\n")
     if mode == "auto":
-        return "\nMode: auto. File edits and commands run without confirmation.\n"
+        return f"\nMode: auto. Tools that change something{_gated_examples(selected)} run without confirmation.\n"
     return ""
 
 
@@ -377,13 +393,18 @@ PROMPT_FEATURES: tuple[PromptFeature, ...] = (
     PromptFeature(
         "write", ("write_file", "edit_file", "replace_content_range", "write_content_pos"),
         "- `write_file` is the only tool that creates a file. To change existing text prefer "
-        "`edit_file`, copying the passage exactly as read; never rewrite a large file whole.",
+        "`edit_file`, copying the passage exactly as read; line ranges only for whole blocks "
+        "you have just read; never rewrite a large file whole.",
         tokens=850, detailed_tokens=950,
     ),
     PromptFeature(
         "commands",
         ("run_command", "run_python_script", "run_background_command", "run_interactive_command"),
-        tokens=750, detailed_tokens=850,
+        "- `run_command` already runs in a shell (PowerShell on Windows, /bin/sh elsewhere): send "
+        "the command itself, never wrapped in `powershell -Command`, `cmd /c` or `sh -c`.",
+        # run_command's description names the shell it runs and how to write a
+        # file through it (most models hold no file tools by default).
+        tokens=1100, detailed_tokens=1300,
     ),
     PromptFeature(
         "latex", ("compile_latex", "export_tex_to_docx"),
@@ -445,8 +466,10 @@ DEFAULT_FEATURES: tuple[str, ...] = ("web", "commands", "latex", "ask")
 #: communication, the native commands).
 BASE_TOKENS = {DETAILED_PROFILE: 1950, CONCISE_PROFILE: 150}
 #: The same request once any tool is held: the framework rules and the heartbeat
-#: tool come back with the first tool, and so does the text on tool calls.
-TOOL_CONTRACT_TOKENS = {DETAILED_PROFILE: 1600, CONCISE_PROFILE: 1200}
+#: tool come back with the first tool, and so does the text on tool calls. The
+#: concise figure includes its list of the groups that are off, which a plain
+#: chat gets in one line instead (`concise_disabled_features_note`).
+TOOL_CONTRACT_TOKENS = {DETAILED_PROFILE: 1600, CONCISE_PROFILE: 1400}
 
 
 def normalize_features(features) -> list[str]:
@@ -503,6 +526,22 @@ FEATURE_OFFERS: dict[str, str] = {
 }
 
 
+#: What the shell still does for a group that is off, when the commands group is
+#: on. A model told only that "write" was off refused to create a file it could
+#: create with run_command (gpt-oss, read and commands on, write off).
+SHELL_COVERS: dict[str, str] = {
+    "read": "read files",
+    "write": "create and change files",
+}
+
+
+def _still_with_shell(feature_id: str, selected: set[str]) -> str:
+    """What `run_command` still does for an off group, or "" (commands off too)."""
+    if "commands" not in selected or feature_id not in SHELL_COVERS:
+        return ""
+    return f"you can still {SHELL_COVERS[feature_id]} with `run_command`"
+
+
 def disabled_features_block(features) -> str:
     """The detailed profile's note on the groups this model does not hold.
 
@@ -515,13 +554,21 @@ def disabled_features_block(features) -> str:
     off = [f for f in PROMPT_FEATURES if f.id not in selected]
     if not off:
         return ""
-    lines = "\n".join(f"- **{f.id}**: {FEATURE_OFFERS[f.id]}" for f in off)
+    def line(f):
+        still = _still_with_shell(f.id, selected)
+        return f"- **{f.id}**: {FEATURE_OFFERS[f.id]}" + (f" ({still})" if still else "")
+
+    lines = "\n".join(line(f) for f in off)
+    shell_route = any(_still_with_shell(f.id, selected) for f in off)
     return (
         "\n\n## Features switched off for this model\n"
         "The user chooses, per model, which groups of tools you hold. These are off, so you have "
-        "no tool for them:\n"
+        "no tool of their own for them:\n"
         f"{lines}\n"
-        "When the user asks for something that needs one of them, do not improvise, pretend, or "
+        + ("Where a line says `run_command` can still do it, do it that way when asked, then check "
+           "the exit code and read the result back; that is the tool for it, not a workaround. "
+           if shell_route else "")
+        + "Otherwise, when the user asks for something that needs one of them, do not improvise, pretend, or "
         "describe the action as if done. Say that you cannot do it with the features enabled for "
         "this model, name the feature that would allow it, and tell the user how to enable it: "
         "in the desktop app, Edit Models, then the model's **Features…** button; in the terminal, "
@@ -531,11 +578,59 @@ def disabled_features_block(features) -> str:
     )
 
 
+_ENABLE_FEATURES_HINT = (
+    "the user can turn it on in Edit Models, the model's Features… button (terminal: "
+    "`/models set <model id> prompt_features=<every group wanted>`)."
+)
+
+
+def concise_disabled_features_note(features, *, holds_tools: bool) -> str:
+    """The concise profile's form of `disabled_features_block`: the same rule, in
+    one line. Empty when every group is selected.
+
+    A plain chat (no tool held) gets it without the list of groups, which would
+    double that request: everything is off there.
+    """
+    selected = set(normalize_features(features))
+    off = [f for f in PROMPT_FEATURES if f.id not in selected]
+    if not off:
+        return ""
+    if not holds_tools:
+        return (
+            "- Every feature is switched off for this model: you hold no tool, so you cannot "
+            "read or write files, run commands or search the web. When a request needs one, do "
+            "not pretend it was done: say so, and that " + _ENABLE_FEATURES_HINT
+        )
+    def entry(f):
+        still = _still_with_shell(f.id, selected)
+        return f"{f.id} ({FEATURE_OFFERS[f.id]}" + (f"; {still}" if still else "") + ")"
+
+    listed = "; ".join(entry(f) for f in off)
+    shell_route = any(_still_with_shell(f.id, selected) for f in off)
+    return (
+        f"- Switched off for this model, so you have no tool of their own for them: {listed}. "
+        + ("Where `run_command` can still do it, do it that way and check the result. "
+           if shell_route else "")
+        + "Otherwise, when a request needs one, do not improvise or pretend it was done: say which "
+        "feature is off and that " + _ENABLE_FEATURES_HINT
+    )
+
+
+#: Both profiles state it (the detailed one in SKILL.md's Response Contract): a
+#: model that lacks a tool, or whose tool failed silently, tends to report the
+#: action as done.
+NO_CLAIM_WITHOUT_RESULT = (
+    "Never say a file was written, a command ran or anything else was done unless a tool "
+    "result shows it."
+)
+
+
 def concise_body(features, *, holds_tools: bool) -> str:
     """The main agent's body under the concise profile.
 
     A bare chat prompt when nothing is selected; with tools, the tool-call
-    contract and the guidance line of each selected group.
+    contract and the guidance line of each selected group. Either way, the
+    groups that are off (`concise_disabled_features_note`).
     """
     lines = ["You are a helpful assistant. Answer the user directly."]
     if holds_tools:
@@ -547,7 +642,10 @@ def concise_body(features, *, holds_tools: bool) -> str:
             guidance = _FEATURES_BY_ID[fid].guidance
             if guidance:
                 lines.append(guidance)
-        lines.append("- Say plainly what you did, and what failed and why.")
+        lines.append(f"- Say plainly what you did, and what failed and why. {NO_CLAIM_WITHOUT_RESULT}")
+    note = concise_disabled_features_note(features, holds_tools=holds_tools)
+    if note:
+        lines.append(note)
     return "\n".join(lines)
 
 

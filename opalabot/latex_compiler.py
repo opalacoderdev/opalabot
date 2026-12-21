@@ -159,6 +159,11 @@ def get_includes(content: str) -> set:
     matches = re.findall(r'\\(?:input|include|subfile)\s*\{([^}]+)\}', content_no_comments)
     return set(matches)
 
+def _path_key(path: str) -> str:
+    """*path* in a form two spellings of the same file compare equal in."""
+    return os.path.normcase(os.path.normpath(os.path.abspath(path)))
+
+
 def is_recursively_included(main_file_path: str, target_file_path: str, project_dir: str, visited=None) -> bool:
     """Check if target_file_path is included in main_file_path directly or indirectly."""
     if visited is None:
@@ -178,25 +183,24 @@ def is_recursively_included(main_file_path: str, target_file_path: str, project_
         return False
 
     includes = get_includes(content)
-    target_basename = os.path.basename(target_file_path)
-    target_no_ext = os.path.splitext(target_basename)[0]
+    target_key = _path_key(target_file_path)
 
     for inc in includes:
-        inc_basename = os.path.basename(inc)
-        inc_no_ext = os.path.splitext(inc_basename)[0]
-        
-        # Direct match
-        if inc_basename == target_basename or inc_no_ext == target_no_ext:
-            return True
-            
-        # Recursive match
         possible_paths = [
             os.path.join(project_dir, inc),
             os.path.join(project_dir, inc + '.tex'),
             os.path.join(os.path.dirname(main_file_path), inc),
             os.path.join(os.path.dirname(main_file_path), inc + '.tex')
         ]
-        
+
+        # Direct match: the include resolves to the target itself. A file of the
+        # same name elsewhere is another file: matching names made saving
+        # livrov2/cap1.tex compile livrov1/main.tex, whose \input{cap1} is
+        # livrov1/cap1.tex.
+        if any(_path_key(p) == target_key for p in possible_paths):
+            return True
+
+        # Recursive match
         for p in possible_paths:
             if os.path.exists(p) and os.path.isfile(p):
                 if is_recursively_included(p, target_file_path, project_dir, visited):
@@ -758,6 +762,24 @@ def compile_latex(tex_content: str, file_path: str = None, main_file: str = "", 
                 pass # Ignore write errors here, might be read-only or not needed
                 
         abs_main_file = os.path.abspath(os.path.join(project_dir, main_file))
+        if not os.path.isfile(abs_main_file):
+            # Tectonic would only say `failed to open input file "main.tex"`.
+            edited = os.path.relpath(file_path, project_dir).replace("\\", "/") if file_path else ""
+            return {
+                "success": False,
+                "pdf_base64": None,
+                "pdf_path": "",
+                "synctex_path": "",
+                "timing": {},
+                "log": (
+                    f"Error: the document to compile, {main_file}, does not exist."
+                    + (f" {edited} is a fragment (no \\documentclass), so it is compiled "
+                       "through that document."
+                       if edited and edited != main_file and not is_independent(tex_content) else "")
+                    + f" Create {main_file} (with \\documentclass and an \\input of the chapter), "
+                    "or choose another main file in the project settings."
+                ),
+            }
         base_no_ext = os.path.splitext(os.path.basename(main_file))[0]
         # Tectonic writes the PDF next to the input file, not necessarily at project root
         pdf_path = os.path.join(os.path.dirname(abs_main_file), f"{base_no_ext}.pdf")

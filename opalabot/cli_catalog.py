@@ -46,6 +46,7 @@ _MODEL_FIELDS: dict[str, str] = {
     "prompt_profile": "prompt_profile",
     "prompt_features": "prompt_features",
     "orchestrator_policy": "orchestrator_policy",
+    "edit_assist": "bool",
     "num_ctx": "int",
     "temperature": "float",
     "max_tokens": "int",
@@ -493,6 +494,7 @@ def _print_model(model: dict) -> None:
         ("prompt_profile", model.get("prompt_profile")),
         ("prompt_features", ",".join(model.get("prompt_features") or []) or "none"),
         ("orchestrator_policy", model.get("orchestrator_policy")),
+        ("edit_assist", model.get("edit_assist")),
     ]
     for key in ("temperature", "max_tokens", "seed", "top_p", "top_k", "min_p",
                 "frequency_penalty", "presence_penalty", "repetition_penalty",

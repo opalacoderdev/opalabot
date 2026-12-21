@@ -1340,6 +1340,31 @@ async def check_editor_file_switch(page: Page, check: Checks) -> None:
           "<!-- typed -->" in typed and now["text"] == typed and now["buffer"] == typed,
           f"text {now['text'][-30:]!r}")
 
+    # The agent rewrites the open file while the cursor sits in it: the app
+    # replaces the buffer, and Monaco shows it — every time. The sync used to
+    # leave a focused editor alone, so after the first write it kept showing
+    # the old text; the next write read that text as the user's unsaved edits
+    # and asked about a conflict nobody had caused, and saving it put the old
+    # text back over the agent's file.
+    for n in (1, 2, 3):
+        written = f"<!-- agent write {n} -->\n<p>{n}</p>\n"
+        await page.js(f"window.__setContent({json.dumps(written)})")
+        await asyncio.sleep(SETTLE)
+        now = await page.js(state)
+        check(f"agent write {n} reaches the focused editor",
+              now["focused"] and now["text"] == written,
+              f"focused={now['focused']} text {now['text'][:40]!r}")
+
+    await page.key("End", 35, code="End")
+    await page.type_text("<!-- after -->")
+    await asyncio.sleep(0.6)
+    now = await page.js(state)
+    check("typing after an agent write is kept",
+          now["text"].endswith("<!-- after -->\n") or "<!-- after -->" in now["text"],
+          f"text {now['text'][-40:]!r}")
+    check("the typed text is committed as the buffer", now["buffer"] == now["text"],
+          f"buffer {now['buffer'][-30:]!r}")
+
 
 COMPOSER_JS = "document.querySelector('.vscode-chat-form textarea.vscode-chat-textarea')"
 SLASH_MENU_JS = """(() => {

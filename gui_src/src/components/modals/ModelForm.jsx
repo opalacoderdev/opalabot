@@ -59,6 +59,7 @@ export default function ModelForm({
   const [promptFeatures, setPromptFeatures] = useState(() => defaultPromptFeatures(promptFeatureCatalog));
   const [showFeatures, setShowFeatures] = useState(false);
   const [orchestratorPolicy, setOrchestratorPolicy] = useState('direct');
+  const [editAssist, setEditAssist] = useState(false);
   const [numCtx, setNumCtx] = useState('');
   const [temperature, setTemperature] = useState('');
   const [maxTokens, setMaxTokens] = useState('');
@@ -87,6 +88,7 @@ export default function ModelForm({
       setPromptProfile(normalizePromptProfile(editingModel.prompt_profile));
       setPromptFeatures(Array.isArray(editingModel.prompt_features) ? editingModel.prompt_features : []);
       setOrchestratorPolicy(editingModel.orchestrator_policy || 'direct');
+      setEditAssist(!!editingModel.edit_assist);
       setNumCtx(editingModel.num_ctx ? String(editingModel.num_ctx) : '');
       setTemperature(editingModel.temperature !== undefined && editingModel.temperature !== null ? String(editingModel.temperature) : '');
       setMaxTokens(editingModel.max_tokens !== undefined && editingModel.max_tokens !== null ? String(editingModel.max_tokens) : '');
@@ -105,6 +107,7 @@ export default function ModelForm({
       setSupportsSpeechSynthesis(!!editingModel.supports_speech_synthesis);
       setShowNewConnection(false);
     } else {
+      setEditAssist(false);
       setSupportsThinking(false);
       setRequiresSingleSystemMessage(false);
       setPromptProfile(DEFAULT_PROMPT_PROFILE);
@@ -346,6 +349,7 @@ export default function ModelForm({
       prompt_profile: promptProfile,
       prompt_features: promptFeatures,
       orchestrator_policy: orchestratorPolicy,
+      edit_assist: editAssist,
       num_ctx: trimmedNumCtx ? Number(trimmedNumCtx) : null,
       temperature: trimmedTemperature !== '' ? Number(trimmedTemperature) : null,
       max_tokens: trimmedMaxTokens !== '' ? Number(trimmedMaxTokens) : null,
@@ -788,6 +792,20 @@ export default function ModelForm({
           </label>
           <span style={{ fontSize: '11px', color: 'var(--vscode-descriptionForeground)' }}>
             {t('modelForm.requiresSingleSystemMessageHint')}
+          </span>
+        </div>
+
+        <div className="vscode-form-group">
+          <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={editAssist}
+              onChange={e => setEditAssist(e.target.checked)}
+            />
+            {t('modelForm.editAssistLabel', 'Assisted editing (for small models)')}
+          </label>
+          <span style={{ fontSize: '11px', color: 'var(--vscode-descriptionForeground)' }}>
+            {t('modelForm.editAssistHint', 'For a model whose file edits often fail because it does not copy text exactly. Reads show line numbers, a file must be read before edit_file changes it, and edit_file accepts a passage that matches only once after correcting escapes or indentation, saying what it corrected. Leave it off for models that edit well.')}
           </span>
         </div>
 

@@ -444,8 +444,139 @@ def test_the_detailed_prompt_names_the_off_features_and_how_to_enable_them(tmp_p
     assert "Features…" in prompt and "prompt_features=" in prompt
 
 
-def test_nothing_is_said_when_every_group_is_on_or_under_the_concise_profile(tmp_path, monkeypatch):
-    _model(monkeypatch, "detailed", FEATURE_IDS)
-    assert "switched off" not in build_chat_orchestrator(_project(tmp_path), None)._build_system_prompt()
-    _model(monkeypatch, "concise", ["web"])
-    assert "switched off" not in build_chat_orchestrator(_project(tmp_path), None)._build_system_prompt()
+@pytest.mark.parametrize("profile", PROFILE_NAMES)
+def test_nothing_is_said_when_every_group_is_on(tmp_path, monkeypatch, profile):
+    _model(monkeypatch, profile, FEATURE_IDS)
+    prompt = build_chat_orchestrator(_project(tmp_path), None)._build_system_prompt()
+    assert "witched off" not in prompt
+
+
+def test_the_concise_prompt_names_the_off_features_and_how_to_enable_them(tmp_path, monkeypatch):
+    """The two profiles differ in length, never in what they instruct: the
+    concise one carries the same rule in a line."""
+    _model(monkeypatch, "concise", ["web", "commands", "ask"])
+    prompt = build_chat_orchestrator(_project(tmp_path), None)._build_system_prompt()
+    note = prompt.split("Switched off for this model", 1)[1].split("\n", 1)[0]
+    assert "write (create and edit files" in note and "read (" in note
+    for held in ("web (", "commands (", "ask ("):
+        assert held not in note, held
+    assert "do not improvise or pretend" in note
+    assert "Features…" in note and "prompt_features=" in note
+
+
+@pytest.mark.parametrize("profile", PROFILE_NAMES)
+def test_a_plain_chat_is_told_what_is_off_too(tmp_path, monkeypatch, profile):
+    """A model with no tool at all is the likeliest to describe a file as created."""
+    _model(monkeypatch, profile, [])
+    prompt = build_chat_orchestrator(_project(tmp_path), None)._build_system_prompt()
+    assert "witched off for this model" in prompt
+    assert "write" in prompt.split("witched off for this model", 1)[1]
+    assert "Features…" in prompt
+
+
+# --- what both profiles say, whatever is selected ----------------------------
+
+@pytest.mark.parametrize("profile", PROFILE_NAMES)
+def test_both_profiles_forbid_claiming_an_action_no_tool_result_shows(tmp_path, monkeypatch, profile):
+    _model(monkeypatch, profile, DEFAULT_FEATURES)
+    prompt = build_chat_orchestrator(_project(tmp_path), None)._build_system_prompt()
+    assert ("Never say a file was written, a command ran or anything else was done unless a tool "
+            "result shows it") in prompt
+
+
+@pytest.mark.parametrize("profile", PROFILE_NAMES)
+@pytest.mark.parametrize("mode", ["auto", "edit"])
+def test_the_mode_line_names_file_edits_and_commands_only_when_held(profile, mode):
+    from opalabot.prompt_profiles import get_profile
+    line = get_profile(profile)["mode_instructions"]
+    assert "file edits" not in line(mode, ["web", "ask"]) and "commands" not in line(mode, ["web", "ask"])
+    assert "(commands)" in line(mode, DEFAULT_FEATURES)
+    assert "(file edits, commands)" in line(mode, ["write", "commands"])
+    assert ("editing files" in line(mode, ["write"])) == (profile == "detailed" and mode == "edit")
+    assert "editing files" not in line(mode, DEFAULT_FEATURES)
+
+
+def test_a_negated_marker_holds_when_its_group_is_off():
+    text = ("a\n<!-- if commands -->\n<!-- if write -->\nw\n<!-- endif -->\n"
+            "<!-- if !write -->\nc\n<!-- endif -->\n<!-- endif -->")
+    assert render_detailed_body(text, ["commands"], holds_tools=True) == "a\nc"
+    assert render_detailed_body(text, ["commands", "write"], holds_tools=True) == "a\nw"
+    assert render_detailed_body(text, ["write"], holds_tools=True) == "a"
+    assert render_detailed_body("<!-- if web|!ask -->\nx\n<!-- endif -->", ["ask"], holds_tools=True) == ""
+    with pytest.raises(ValueError, match="unknown feature"):
+        render_detailed_body("<!-- if !bogus -->\nx\n<!-- endif -->", [], holds_tools=True)
+
+
+#: Selections the consistency check walks: none, the default, the selection the
+#: gpt-oss report ran with (read without write), each group alone, and every
+#: group but one of the two that change files.
+_CONSISTENCY_SELECTIONS = (
+    [], ["ask"], list(DEFAULT_FEATURES), [*DEFAULT_FEATURES, "read", "ide"], ["read", "write", "ask"],
+    *([fid] for fid in FEATURE_IDS),
+    [fid for fid in FEATURE_IDS if fid != "write"],
+    [fid for fid in FEATURE_IDS if fid != "commands"],
+)
+
+#: A mention of a tool the agent may not hold that says so itself.
+_CONDITIONAL_MENTION = r"[Ww]hen `?{name}`? is among your tools"
+
+
+def _unheld_mentions(text, unheld):
+    import re
+    for name in unheld:
+        text = re.sub(_CONDITIONAL_MENTION.format(name=re.escape(name)), "", text)
+    return {name for name in unheld if re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", text)}
+
+
+@pytest.mark.parametrize("profile", PROFILE_NAMES)
+def test_no_prompt_text_or_tool_description_names_a_tool_the_selection_lacks(tmp_path, monkeypatch, profile):
+    """Guidance and advice must match the real toolset (PROJECT_DESIGN 2.6): a
+    model told to use a tool it does not hold improvises or pretends.
+
+    In plan mode the reference is what the selection grants, not what plan mode
+    leaves callable: the plan is about the tools that come back once it is
+    approved, and the prompt says those are refused until then.
+    """
+    every_tool = {name for feature in PROMPT_FEATURES for name in feature.tools} | _UNGROUPED
+    failures = []
+    for features in _CONSISTENCY_SELECTIONS:
+        for mode in ("auto", "edit", "plan"):
+            _model(monkeypatch, profile, features)
+            agent = build_chat_orchestrator(_worst_case_project(tmp_path, mode), None)
+            granted = {tool.name for tool in agent.tools} | feature_tool_names(features) | _UNGROUPED
+            unheld = every_tool - granted
+            named = _unheld_mentions(agent._build_system_prompt(), unheld)
+            if named:
+                failures.append((features, mode, "prompt", sorted(named)))
+            # A connector's tools are described by their own server, not by OpalaBot.
+            for tool in (tool for tool in agent.tools if tool.name in every_tool):
+                named = _unheld_mentions(getattr(tool, "description", "") or "", unheld)
+                if named:
+                    failures.append((features, mode, tool.name, sorted(named)))
+    assert failures == []
+
+
+@pytest.mark.parametrize("profile", PROFILE_NAMES)
+def test_with_commands_on_the_off_note_says_the_shell_still_writes_and_reads(tmp_path, monkeypatch, profile):
+    """gpt-oss, with read and commands on and write off, told by the note only
+    that "write" was off, refused to create a file run_command could create."""
+    _model(monkeypatch, profile, ["web", "memory", "read", "commands", "latex", "images", "skills", "ide", "ask"])
+    prompt = build_chat_orchestrator(_project(tmp_path), None)._build_system_prompt()
+    note = prompt.split("witched off for this model", 1)[1]
+    assert "you can still create and change files with `run_command`" in note
+    assert "can still do it" in note and "Otherwise" in note
+    if profile == "detailed":
+        assert "`run_command` is how you create and change files" in prompt
+        assert "Never answer that you cannot create files" in prompt
+
+    _model(monkeypatch, profile, ["web", "commands", "ask"])
+    note = build_chat_orchestrator(_project(tmp_path), None)._build_system_prompt().split("witched off for this model", 1)[1]
+    assert "you can still read files with `run_command`" in note
+
+
+@pytest.mark.parametrize("profile", PROFILE_NAMES)
+def test_without_commands_the_off_note_offers_no_shell_route(tmp_path, monkeypatch, profile):
+    _model(monkeypatch, profile, ["web", "read", "ask"])
+    prompt = build_chat_orchestrator(_project(tmp_path), None)._build_system_prompt()
+    assert "can still" not in prompt.split("witched off for this model", 1)[1]
+    assert "is how you create and change files" not in prompt
