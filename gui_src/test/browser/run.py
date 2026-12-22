@@ -1238,11 +1238,12 @@ TURN_ACTIVITY_JS = "document.querySelector('.chat-turn-activity')"
 
 
 async def check_chat_turn_activity(page: Page, check: Checks) -> None:
-    """While the agent works, the chat says what it is doing (issue #3).
+    """While the agent works, the chat tells the Output panel's latest entry (issue #3).
 
     The operation used to be visible only in the Output panel. What needs a
     browser is that the line is laid out inside the live turn: a long command
-    is cut with an ellipsis instead of widening the panel, and the clock moves.
+    is cut with an ellipsis instead of widening the panel, the clock moves, and
+    a call left unanswered turns from "called" into "waiting for its answer".
     """
     base = page.url.split(HARNESS_PATH)[0]
     await page.cmd("Page.navigate", {"url": f"{base}{CHAT_PATH}"})
@@ -1259,32 +1260,35 @@ async def check_chat_turn_activity(page: Page, check: Checks) -> None:
             const code = el.querySelector('code');
             return {{
                 kind: el.dataset.activity,
+                sentence: el.dataset.sentence,
                 text: el.textContent,
                 right: box.right, historyRight: history.right,
                 cut: code ? code.scrollWidth > code.clientWidth : false,
             }};
         }})()""")
 
+    # Kinds and sentence keys, not words: the browser's language picks the
+    # translation.
     await page.js("window.__turn.setRunning(true); window.__turn.event('agent_started')")
     await asyncio.sleep(SETTLE)
     now = await line()
-    # The kind, not the words: the browser's language picks the translation.
-    check("a turn that just started waits for the model",
-          now is not None and now["kind"] == "waiting", f"line={now}")
+    check("a turn that just started says so",
+          now is not None and now["kind"] == "started", f"line={now}")
 
     await page.js("window.__turn.event('tool_call', "
                   "{tool: 'read_content_pos', summary: 'path=livrov1/cap1.tex'})")
     await asyncio.sleep(SETTLE)
     now = await line()
-    check("a tool call names the tool and its file",
-          now is not None and now["kind"] == "tool" and "read_content_pos" in now["text"]
+    check("a tool call says the model called the tool, on its file",
+          now is not None and now["sentence"] == "toolCall" and "read_content_pos" in now["text"]
           and "path=livrov1/cap1.tex" in now["text"], f"line={now}")
 
     before = now["text"] if now else ""
     await asyncio.sleep(2.2)
     now = await line()
-    check("the operation's clock moves", now is not None and now["text"] != before,
-          f"before={before!r} after={now}")
+    check("an unanswered call turns into waiting for its answer, and the clock moves",
+          now is not None and now["sentence"] == "toolWaiting" and "read_content_pos" in now["text"]
+          and now["text"] != before, f"before={before!r} after={now}")
 
     long_command = "command=" + "powershell -Command " + "x" * 400
     await page.js(f"window.__turn.event('tool_call', {{tool: 'run_command', summary: {json.dumps(long_command)}}})")
@@ -1293,30 +1297,33 @@ async def check_chat_turn_activity(page: Page, check: Checks) -> None:
     check("a long command is cut inside the panel, not widening it",
           now is not None and now["cut"] and now["right"] <= now["historyRight"] + 1, f"line={now}")
 
-    await page.js("window.__turn.event('tool_result', {tool: 'run_command'});"
-                  " window.__turn.event('tool_result', {tool: 'read_content_pos'})")
-    await asyncio.sleep(SETTLE)
-    now = await line()
-    # The last call to return stays named while the model takes it in: most
-    # tools return within a frame, and a bare "waiting" hid them entirely.
-    check("the results hand the turn back to the model, naming the last call",
-          now is not None and now["kind"] == "waiting" and "read_content_pos" in now["text"]
-          and "path=livrov1/cap1.tex" in now["text"], f"line={now}")
-
     await page.js("window.__turn.event('tool_call', {tool: 'search_code', summary: 'query=dicabox'});"
-                  " window.__turn.event('tool_result', {tool: 'search_code'})")
+                  " window.__turn.event('tool_result', {tool: 'search_code', result: 'ok', is_error: false})")
     await asyncio.sleep(SETTLE)
     now = await line()
-    check("a call that returns at once is still shown",
-          now is not None and "search_code" in now["text"] and "query=dicabox" in now["text"],
-          f"line={now}")
+    check("a call that answers at once is told as answered, with its arguments",
+          now is not None and now["kind"] == "tool_done" and "search_code" in now["text"]
+          and "query=dicabox" in now["text"], f"line={now}")
+
+    await page.js("window.__turn.event('tool_result', {tool: 'read_content_pos', "
+                  "result: 'Error: file not found\\nTraceback', is_error: true})")
+    await asyncio.sleep(SETTLE)
+    now = await line()
+    check("a failed tool shows its error",
+          now is not None and now["kind"] == "tool_error" and "read_content_pos" in now["text"]
+          and "Error: file not found" in now["text"] and "Traceback" not in now["text"], f"line={now}")
+
+    await page.js("window.__turn.event('thought', {content: 'Analyzing', auxiliary: true})")
+    await asyncio.sleep(SETTLE)
+    now = await line()
+    check("the engine narrating a call leaves the line alone",
+          now is not None and now["kind"] == "tool_error", f"line={now}")
 
     await page.js("window.__turn.event('thought', {content: 'Now I know'})")
     await asyncio.sleep(SETTLE)
     now = await line()
-    check("the model's answer replaces the finished call",
-          now is not None and now["kind"] == "thinking" and "search_code" not in now["text"],
-          f"line={now}")
+    check("the model thinking is told",
+          now is not None and now["kind"] == "thinking", f"line={now}")
 
     await page.js("window.__turn.setRunning(false)")
     await asyncio.sleep(SETTLE)

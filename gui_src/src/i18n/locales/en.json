@@ -648,13 +648,23 @@
     "reasoningEffortNotAccepted": "Not accepted by this chat's model. Pick another level.",
     "reasoningEffortNotAcceptedTooltip": "This chat's reasoning effort ({{level}}) is not accepted by its model, so the next message will fail. Accepted: {{levels}}.",
     "turnActivity": {
-      "waiting": "Waiting for the model",
-      "waitingAfterTool": "Waiting for the model · last tool: {{tool}}",
-      "thinking": "Thinking",
-      "writing": "Writing",
-      "tool": "Running {{tool}}",
-      "compacting": "Compacting the context",
-      "team": "Team at work: {{title}}"
+      "started": "Starting the turn",
+      "thinking": "The model is thinking",
+      "writing": "The model is writing the answer",
+      "toolCall": "The model called the tool {{tool}}",
+      "toolWaiting": "Waiting for the answer of the tool {{tool}}",
+      "toolDone": "The tool {{tool}} answered; the model is analyzing the result",
+      "toolError": "The tool {{tool}} returned an error",
+      "problem": "The tool {{tool}} reported a problem",
+      "error": "Error during the run",
+      "notice": "{{detail}}",
+      "compacting": "Compacting the conversation",
+      "compacted": "The conversation was compacted",
+      "compactionFailed": "The automatic compaction failed",
+      "teamStarted": "The team \"{{detail}}\" started working",
+      "teamFinished": "The team \"{{detail}}\" finished",
+      "input": "Waiting for your answer",
+      "delivered": "Your message was delivered to the agent"
     }
   },
   "chatSidebar": {

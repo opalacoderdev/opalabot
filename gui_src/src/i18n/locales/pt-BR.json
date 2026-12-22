@@ -648,13 +648,23 @@
     "reasoningEffortNotAccepted": "Não aceito pelo modelo deste chat. Escolha outro nível.",
     "reasoningEffortNotAcceptedTooltip": "O esforço de raciocínio deste chat ({{level}}) não é aceito pelo modelo, então a próxima mensagem vai falhar. Aceitos: {{levels}}.",
     "turnActivity": {
-      "waiting": "Aguardando o modelo",
-      "waitingAfterTool": "Aguardando o modelo · última ferramenta: {{tool}}",
-      "thinking": "Pensando",
-      "writing": "Escrevendo",
-      "tool": "Executando {{tool}}",
-      "compacting": "Compactando o contexto",
-      "team": "Time trabalhando: {{title}}"
+      "started": "Iniciando o turno",
+      "thinking": "O modelo está pensando",
+      "writing": "O modelo está escrevendo a resposta",
+      "toolCall": "O modelo chamou a ferramenta {{tool}}",
+      "toolWaiting": "Esperando a resposta da ferramenta {{tool}}",
+      "toolDone": "A ferramenta {{tool}} respondeu; o modelo está analisando o resultado",
+      "toolError": "A ferramenta {{tool}} retornou um erro",
+      "problem": "A ferramenta {{tool}} relatou um problema",
+      "error": "Erro na execução",
+      "notice": "{{detail}}",
+      "compacting": "Compactando a conversa",
+      "compacted": "A conversa foi compactada",
+      "compactionFailed": "A compactação automática falhou",
+      "teamStarted": "O time \"{{detail}}\" começou a trabalhar",
+      "teamFinished": "O time \"{{detail}}\" terminou",
+      "input": "Aguardando a sua resposta",
+      "delivered": "Sua mensagem foi entregue ao agente"
     }
   },
   "chatSidebar": {

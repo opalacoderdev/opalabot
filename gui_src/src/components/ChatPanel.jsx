@@ -1,5 +1,6 @@
 import { useRef, useState, useCallback, useLayoutEffect, useEffect, useMemo } from 'react';
 import { MessageSquare, Cpu, HelpCircle, Check, X, ArrowRight, Eraser, Globe, Settings, Settings2, Plus, Trash2, Search, Paperclip, FileText, ZoomIn, ZoomOut, Download, Printer, GitBranch, RefreshCw, Pencil, Sparkles, MoreHorizontal, AlertTriangle, Clock, Activity, Zap, ChevronDown, Mic, Square, Brain, SlidersHorizontal, Minimize2, Maximize2, Wrench, Users } from 'lucide-react';
+import { describeTurnActivity } from '../utils/turnActivity.js';
 import { useTranslation } from 'react-i18next';
 import { useCustomDialog } from './modals/CustomDialogProvider';
 import { FormattedMessage } from '../utils/formatMessage';
@@ -132,15 +133,25 @@ function ProviderWaitNotice({ wait, t }) {
 }
 
 // What the running turn is doing now, under the agent's header (issue #3): the
-// operation the Output panel logs, in the terminal's words
-// (utils/turnActivity.js), with how long it has been going on.
+// Output panel's latest entry told as one sentence (utils/turnActivity.js),
+// with how long ago it was logged.
 const TURN_ACTIVITY_ICONS = {
-  waiting: Clock,
+  started: Clock,
   thinking: Brain,
   writing: Pencil,
-  tool: Wrench,
+  tool_call: Wrench,
+  tool_done: Check,
+  tool_error: AlertTriangle,
+  problem: AlertTriangle,
+  error: AlertTriangle,
+  notice: Activity,
   compacting: Minimize2,
-  team: Users,
+  compacted: Minimize2,
+  compaction_failed: AlertTriangle,
+  team_started: Users,
+  team_finished: Users,
+  input: HelpCircle,
+  delivered: Check,
 };
 
 function TurnActivityLine({ activity, t }) {
@@ -151,35 +162,36 @@ function TurnActivityLine({ activity, t }) {
     return () => clearInterval(timer);
   }, [activity.since]);
   const Icon = TURN_ACTIVITY_ICONS[activity.kind] || Activity;
-  // A waiting line that names a tool is the model taking in what that call
-  // returned (utils/turnActivity.js).
-  const label = activity.kind === 'tool'
-    ? t('chatPanel.turnActivity.tool', 'Running {{tool}}', { tool: activity.tool })
-    : activity.kind === 'waiting' && activity.tool
-      ? t('chatPanel.turnActivity.waitingAfterTool', 'Waiting for the model · last tool: {{tool}}', { tool: activity.tool })
-      : activity.kind === 'team'
-      ? t('chatPanel.turnActivity.team', 'Team at work: {{title}}', { title: activity.title })
-      : t(`chatPanel.turnActivity.${activity.kind}`);
+  const { key, text, extra } = describeTurnActivity(activity, now);
+  const label = t(`chatPanel.turnActivity.${key}`, text, { tool: activity.tool, detail: activity.detail });
   const elapsed = formatWaitDuration((now - activity.since) / 1000);
+  // A failed call shows its error after the sentence; its arguments stay in
+  // the tooltip.
+  const tooltip = [label, extra, extra !== activity.summary ? activity.summary : '']
+    .filter(Boolean).join(' \u2014 ');
   return (
     <div
       role="status"
       aria-live="polite"
       className="chat-turn-activity"
       data-activity={activity.kind}
-      title={activity.summary ? `${label} (${activity.summary})` : label}
+      data-sentence={key}
+      title={tooltip}
       style={{
         display: 'flex',
         alignItems: 'center',
         gap: '6px',
         minWidth: 0,
         fontSize: '12px',
-        color: 'var(--vscode-descriptionForeground)',
+        color: activity.kind === 'tool_error' || activity.kind === 'error' || activity.kind === 'problem'
+          || activity.kind === 'compaction_failed'
+          ? 'var(--vscode-errorForeground, var(--vscode-descriptionForeground))'
+          : 'var(--vscode-descriptionForeground)',
       }}
     >
       <Icon size={13} aria-hidden="true" style={{ flexShrink: 0 }} />
-      <span style={{ flexShrink: 0 }}>{label}</span>
-      {activity.summary && (
+      <span style={{ flexShrink: extra ? 0 : 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
+      {extra && (
         <code
           style={{
             minWidth: 0,
@@ -191,7 +203,7 @@ function TurnActivityLine({ activity, t }) {
             opacity: 0.85,
           }}
         >
-          {activity.summary}
+          {extra}
         </code>
       )}
       <span style={{ flexShrink: 0, opacity: 0.75 }}>· {elapsed}</span>
