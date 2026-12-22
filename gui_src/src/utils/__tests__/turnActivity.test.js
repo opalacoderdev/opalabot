@@ -31,6 +31,30 @@ test('the result of the only call hands the turn back to the model', () => {
   assert.equal(state.since, 5000);
 });
 
+test('a call that returns at once stays named while the model takes it in', () => {
+  // read_content_pos returns in milliseconds: its call and result arrive
+  // together, and the line must not fall back to a bare "waiting".
+  const state = run([
+    ['provider_wait', { waiting: true }, 1500],
+    ['tool_call', { tool: 'read_content_pos', summary: 'path=livrov1/cap1.tex' }, 2000],
+    ['tool_result', { tool: 'read_content_pos' }, 2000],
+    ['provider_wait', { waiting: true }, 2500],
+  ]);
+  assert.deepEqual(shown(state), {
+    kind: 'waiting', tool: 'read_content_pos', summary: 'path=livrov1/cap1.tex', title: '',
+  });
+  assert.equal(state.since, 2000);
+  // The model's answer is the turn's new operation.
+  assert.deepEqual(shown(nextTurnActivity(state, 'thought', { content: 'Now' }, 3000)), {
+    kind: 'thinking', tool: '', summary: '', title: '',
+  });
+  assert.equal(nextTurnActivity(state, 'stream_chunk', { content: 'The' }, 3000).tool, '');
+  // A result whose call was never seen still names its tool.
+  assert.deepEqual(shown(run([['tool_result', { tool: 'read_file' }, 2000]])), {
+    kind: 'waiting', tool: 'read_file', summary: '', title: '',
+  });
+});
+
 test('thinking and writing follow the model, as in the terminal', () => {
   assert.equal(run([['thought', { content: 'Let me see' }, 2000]]).kind, 'thinking');
   assert.equal(run([['stream_chunk', { content: 'The file' }, 2000]]).kind, 'writing');
@@ -55,6 +79,13 @@ test('a call still running is not hidden by another call finishing', () => {
     ['tool_result', { tool: 'run_command' }, 2500],
     ['tool_result', { tool: 'search_code' }, 2600],
   ]).kind, 'waiting');
+  // Each result takes back its own call's summary.
+  assert.equal(run([
+    ['tool_call', { tool: 'search_code', summary: 'query=dicabox' }, 2000],
+    ['tool_call', { tool: 'run_command', summary: 'command=make' }, 2100],
+    ['tool_result', { tool: 'run_command' }, 2500],
+    ['tool_result', { tool: 'search_code' }, 2600],
+  ]).summary, 'query=dicabox');
 });
 
 test('a result takes back the oldest call of its own tool', () => {

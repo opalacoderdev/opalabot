@@ -649,6 +649,7 @@
     "reasoningEffortNotAcceptedTooltip": "O esforço de raciocínio deste chat ({{level}}) não é aceito pelo modelo, então a próxima mensagem vai falhar. Aceitos: {{levels}}.",
     "turnActivity": {
       "waiting": "Aguardando o modelo",
+      "waitingAfterTool": "Aguardando o modelo · última ferramenta: {{tool}}",
       "thinking": "Pensando",
       "writing": "Escrevendo",
       "tool": "Executando {{tool}}",

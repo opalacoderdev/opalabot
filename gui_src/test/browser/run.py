@@ -1297,8 +1297,26 @@ async def check_chat_turn_activity(page: Page, check: Checks) -> None:
                   " window.__turn.event('tool_result', {tool: 'read_content_pos'})")
     await asyncio.sleep(SETTLE)
     now = await line()
-    check("the results hand the turn back to the model",
-          now is not None and now["kind"] == "waiting", f"line={now}")
+    # The last call to return stays named while the model takes it in: most
+    # tools return within a frame, and a bare "waiting" hid them entirely.
+    check("the results hand the turn back to the model, naming the last call",
+          now is not None and now["kind"] == "waiting" and "read_content_pos" in now["text"]
+          and "path=livrov1/cap1.tex" in now["text"], f"line={now}")
+
+    await page.js("window.__turn.event('tool_call', {tool: 'search_code', summary: 'query=dicabox'});"
+                  " window.__turn.event('tool_result', {tool: 'search_code'})")
+    await asyncio.sleep(SETTLE)
+    now = await line()
+    check("a call that returns at once is still shown",
+          now is not None and "search_code" in now["text"] and "query=dicabox" in now["text"],
+          f"line={now}")
+
+    await page.js("window.__turn.event('thought', {content: 'Now I know'})")
+    await asyncio.sleep(SETTLE)
+    now = await line()
+    check("the model's answer replaces the finished call",
+          now is not None and now["kind"] == "thinking" and "search_code" not in now["text"],
+          f"line={now}")
 
     await page.js("window.__turn.setRunning(false)")
     await asyncio.sleep(SETTLE)

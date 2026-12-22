@@ -10,6 +10,13 @@
 // running are kept in order and a result only takes back the oldest call of
 // its own tool. While any call runs, the line names the newest one -- the model
 // is not thinking or writing while it waits for its tools.
+//
+// Most tools return in milliseconds, so a line that named only the call
+// running right now would flash it for a frame and fall back to waiting. Once
+// the last call returns, the waiting line keeps naming that call (`tool` and
+// `summary` set on a `waiting` state) until the model answers -- thinking or
+// writing -- or something else takes the turn over. The terminal needs none of
+// this: it prints every call on a line of its own.
 
 export const TURN_ACTIVITY_KINDS = ['waiting', 'thinking', 'writing', 'tool', 'compacting', 'team'];
 
@@ -34,7 +41,8 @@ export function nextTurnActivity(prev, event, data = {}, now = Date.now()) {
       const tool = String(data.tool || '?');
       const index = state.pending.findIndex(call => call.tool === tool);
       const pending = index < 0 ? state.pending : state.pending.filter((_, i) => i !== index);
-      return idle(state, { kind: 'waiting', tool: '', summary: '', title: '' }, pending, now);
+      const done = index < 0 ? { tool, summary: '' } : state.pending[index];
+      return idle(state, { kind: 'waiting', ...done, title: '' }, pending, now);
     }
     case 'thought':
       // Narration the engine writes itself is not the model reasoning.
@@ -44,6 +52,8 @@ export function nextTurnActivity(prev, event, data = {}, now = Date.now()) {
       if (!String(data.content || '').trim()) return state;
       return idle(state, { kind: 'writing', tool: '', summary: '', title: '' }, state.pending, now);
     case 'provider_wait':
+      // Still waiting on the model: the call it returned from stays named.
+      if (state.kind === 'waiting') return state;
       return idle(state, { kind: 'waiting', tool: '', summary: '', title: '' }, state.pending, now);
     case 'context_compaction':
       return idle(state, {

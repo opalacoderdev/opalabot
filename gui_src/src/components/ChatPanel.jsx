@@ -151,9 +151,13 @@ function TurnActivityLine({ activity, t }) {
     return () => clearInterval(timer);
   }, [activity.since]);
   const Icon = TURN_ACTIVITY_ICONS[activity.kind] || Activity;
+  // A waiting line that names a tool is the model taking in what that call
+  // returned (utils/turnActivity.js).
   const label = activity.kind === 'tool'
     ? t('chatPanel.turnActivity.tool', 'Running {{tool}}', { tool: activity.tool })
-    : activity.kind === 'team'
+    : activity.kind === 'waiting' && activity.tool
+      ? t('chatPanel.turnActivity.waitingAfterTool', 'Waiting for the model · last tool: {{tool}}', { tool: activity.tool })
+      : activity.kind === 'team'
       ? t('chatPanel.turnActivity.team', 'Team at work: {{title}}', { title: activity.title })
       : t(`chatPanel.turnActivity.${activity.kind}`);
   const elapsed = formatWaitDuration((now - activity.since) / 1000);
