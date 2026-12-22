@@ -10,6 +10,7 @@ import { UI_SCALE_DEFAULT, UI_SCALE_KEY_STEP, clampUiScale, readUiScale, roundUi
 import { writeClipboard } from './utils/clipboard';
 import { absoluteNodePath } from './utils/projectPaths';
 import { enterLayout, layoutAfterOpeningFile, layoutAllowsChatToggle, layoutAllowsEditorToggle, layoutAllowsTerminalRight, layoutAllowsTerminalToggle, layoutHasChatSidebar, layoutHasDockedSidebar, layoutPinsTerminal, layoutShowsEditor } from './utils/layoutModes';
+import { forgetProjectLayout, projectLayoutStep, writeProjectLayout } from './utils/projectLayout';
 import { ideArrangement, normalizeTerminalPosition, readTerminalPosition, resolveRightSlot, writeTerminalPosition } from './utils/ideArrangement';
 import { compactChatLayoutFor } from './utils/chatCompact';
 import { clearAnsweredRequest, confirmRequestDialog, dialogRequestKey, isSecretRequest, normalizeInputRequest } from './utils/askQuestion';
@@ -842,6 +843,37 @@ export default function App() {
       if (studyNeedsPdfPicker(documentContextRef.current?.selectedFile)) setIsStudyPdfPickerOpen(true);
     }
   };
+
+  // Each project opens in the layout it was last left in (issue #1;
+  // utils/projectLayout.js). One effect does both halves so their order is
+  // fixed: when another project has just been opened, the layout on screen is
+  // still the previous project's, so it is replaced and never stored for the
+  // new one. It is entered as the selector enters it, minus the study PDF
+  // picker: the project's tabs are not listed yet, and the study effect
+  // asks once they are (below), as it does for any project switch inside that layout.
+  const layoutProjectRef = useRef(undefined);
+  const activeProjectName = activeProject?.name;
+  useEffect(() => {
+    const step = projectLayoutStep({
+      handledProject: layoutProjectRef.current,
+      projectName: activeProjectName,
+      layoutMode,
+    });
+    layoutProjectRef.current = activeProjectName;
+    if (step.restore) {
+      if (step.restore !== layoutMode) {
+        enterLayout(step.restore, {
+          setLayoutMode,
+          setActiveSidebarTab,
+          setIsChatVisible,
+          setIsTerminalCollapsed,
+          setActiveBottomTab,
+        });
+      }
+    } else if (step.store) {
+      writeProjectLayout(activeProjectName, step.store);
+    }
+  }, [activeProjectName, layoutMode]);
 
   // ── Modals ─────────────────────────────────────────────────────────────────
   const [showNewProjectModal, setShowNewProjectModal] = useState(false);
@@ -3874,6 +3906,7 @@ export default function App() {
         addLog('info', t('app.projectRemoved', { name: projName }));
         if (data?.cloud?.deleted) addLog('info', t('app.projectCloudCopyRemoved', { defaultValue: 'Cloud copy of {{name}} deleted.', name: projName }));
         if (activeProject?.name === projName) setActiveProject(null);
+        forgetProjectLayout(projName);
         fetchProjects();
       }
       else {
