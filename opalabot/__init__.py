@@ -1,5 +1,5 @@
 """OpalaBot – AI coding agent with session management and modular execution."""
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 import sys
 import os
