@@ -27,6 +27,9 @@ dependencies = [
     # against 2.3.0. 2.x depends on httpx2, which requires Python >= 3.11 -- the
     # reason `requires-python` is 3.11.
     "mcp>=2.3.0",
+    # The Linux quick start unpacks Ollama's .tar.zst (ollama_manager.install_ollama_for_user);
+    # zstd is in the standard library from Python 3.14.
+    "backports.zstd>=1.0; python_version < '3.14'",
     "python-dotenv>=1.0.0",
     "rich>=13.0.0",
     # The REPL's input line (opalabot/cli_input.py): history, completion and a

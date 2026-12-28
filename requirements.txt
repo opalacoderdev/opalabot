@@ -6,6 +6,8 @@ networkx>=3.0
 tenacity>=8.0
 # 2.x client API, verified against 2.3.0 (requires Python >= 3.11 through httpx2).
 mcp>=2.3.0
+# Unpacking Ollama's .tar.zst on Linux; zstd is in the standard library from 3.14.
+backports.zstd>=1.0; python_version < '3.14'
 python-dotenv>=1.0.0
 rich>=13.0.0
 prompt_toolkit>=3.0.43
