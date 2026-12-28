@@ -1557,6 +1557,11 @@ def main() -> None:
         from .transfer_cli import main as transfer_main
 
         sys.exit(transfer_main(sys.argv[2:]))
+    if sys.argv[1:2] == ["setup"]:
+        from .setup_cli import main as setup_main
+
+        sys.exit(setup_main(sys.argv[2:]))
+
 
     parser = build_parser()
     args = parser.parse_args()
