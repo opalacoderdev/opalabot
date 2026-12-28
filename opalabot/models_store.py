@@ -1,6 +1,7 @@
 import json
 import re
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 from urllib import error as urllib_error
@@ -571,6 +572,21 @@ def _connect() -> sqlite3.Connection:
     return conn
 
 
+@contextmanager
+def _transaction():
+    """A connection for one operation: committed (or rolled back), then closed.
+
+    `with connection:` alone only ends the transaction and leaves the file open
+    until the garbage collector runs.
+    """
+    conn = _connect()
+    try:
+        with conn:
+            yield conn
+    finally:
+        conn.close()
+
+
 def _row_to_model(row: sqlite3.Row) -> Dict[str, Any]:
     extra: Dict[str, Any] = {}
     try:
@@ -631,7 +647,7 @@ def load_models() -> List[Dict[str, Any]]:
         return [dict(model) for model in _MODELS_CACHE[1]]
 
     loaded_defaults = False
-    with _connect() as conn:
+    with _transaction() as conn:
         rows = conn.execute(
             f"""
             SELECT
@@ -696,7 +712,7 @@ def save_models(models: List[Dict[str, Any]]) -> None:
     # otherwise keep serving the pre-write catalog for the rest of the process.
     _invalidate_models_cache()
     default_written = False
-    with _connect() as conn:
+    with _transaction() as conn:
         conn.execute(f"DELETE FROM {_MODELS_TABLE}")
         for index, raw_model in enumerate(models or []):
             model = normalize_model_entry(raw_model)
@@ -732,7 +748,7 @@ def save_models(models: List[Dict[str, Any]]) -> None:
 
 def load_connections() -> List[Dict[str, Any]]:
     """Load provider connections from the global SQLite store."""
-    with _connect() as conn:
+    with _transaction() as conn:
         rows = conn.execute(
             f"SELECT * FROM {_CONNECTIONS_TABLE} ORDER BY sort_order ASC, id ASC"
         ).fetchall()
@@ -744,7 +760,7 @@ def save_connections(connections: List[Dict[str, Any]]) -> None:
     # A model entry carries its connection's credentials, so editing a connection
     # changes what `load_models` returns.
     _invalidate_models_cache()
-    with _connect() as conn:
+    with _transaction() as conn:
         conn.execute(f"DELETE FROM {_CONNECTIONS_TABLE}")
         for index, raw_connection in enumerate(connections or []):
             connection = normalize_connection_entry(raw_connection)
@@ -1266,7 +1282,7 @@ def set_discovered_num_ctx(model_id: str, value: int | None) -> bool:
     other entry is not overwritten. Returns False when the entry does not exist.
     """
     _invalidate_models_cache()
-    with _connect() as conn:
+    with _transaction() as conn:
         row = conn.execute(
             f"SELECT extra_json FROM {_MODELS_TABLE} WHERE id = ?", (model_id,)
         ).fetchone()
@@ -1308,7 +1324,7 @@ def set_default_model(model_id: str) -> Dict[str, Any]:
     if not clean_id:
         raise ValueError("Model id is required")
     _invalidate_models_cache()
-    with _connect() as conn:
+    with _transaction() as conn:
         exists = conn.execute(
             f"SELECT 1 FROM {_MODELS_TABLE} WHERE id = ?", (clean_id,)
         ).fetchone()

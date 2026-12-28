@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import threading
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from dataclasses import dataclass, field
 from typing import Optional
@@ -103,6 +104,22 @@ def _conn(db_path: str) -> sqlite3.Connection:
         conn.execute("PRAGMA synchronous = NORMAL")
     conn.row_factory = sqlite3.Row
     return conn
+
+
+@contextmanager
+def _transaction(db_path: str):
+    """A connection for one operation: committed (or rolled back), then closed.
+
+    `with connection:` alone only ends the transaction. The connection is part of
+    a reference cycle, so it kept its files open until the garbage collector ran:
+    50 project listings left about 100 of them.
+    """
+    conn = _conn(db_path)
+    try:
+        with conn:
+            yield conn
+    finally:
+        conn.close()
 
 
 def _normalize_compile_on_save(partial: bool, full: bool) -> tuple[bool, bool]:
@@ -375,7 +392,7 @@ def _install_history_revisions(conn) -> None:
 
 
 def _init_schema(db_path: str) -> None:
-    with _conn(db_path) as conn:
+    with _transaction(db_path) as conn:
         conn.executescript("""
             CREATE TABLE IF NOT EXISTS projects (
                 name            TEXT PRIMARY KEY,
@@ -914,7 +931,7 @@ class ProjectStore:
         what stalled unrelated requests such as opening a file in the editor.
         Reusing the connection measures ~0.03 ms. This is the only call site that
         may keep a connection: it is a single-statement INSERT that never nests
-        inside another `_conn()` transaction, so a shared connection cannot
+        inside another `_transaction()`, so a shared connection cannot
         commit an enclosing one early. Every other call site still opens per call.
         The connection is thread-local because sqlite3 forbids sharing one across
         threads, and tool calls reach the store from worker threads.
@@ -941,28 +958,28 @@ class ProjectStore:
                 pass
 
     def exists(self, name: str) -> bool:
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             row = conn.execute(
                 "SELECT 1 FROM projects WHERE name = ?", (name,)
             ).fetchone()
             return row is not None
 
     def has_chat(self, name: str, chat_id: str) -> bool:
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             row = conn.execute(
                 "SELECT 1 FROM project_chats WHERE project = ? AND id = ?", (name, chat_id)
             ).fetchone()
             return row is not None
 
     def find_by_path(self, path: str) -> str | None:
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             row = conn.execute(
                 "SELECT name FROM projects WHERE project_path = ?", (os.path.abspath(path),)
             ).fetchone()
             return row["name"] if row else None
 
     def list_projects(self) -> list[dict]:
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             rows = conn.execute(
                 "SELECT name, project_name, project_path, created_at, updated_at, mode, model, worker_model, team_model, description, model_params, worker_model_params, use_shared_memory, main_file, git_root_path, compile_on_save_partial, compile_on_save_full, user_prompt_prefix, user_memory_mode FROM projects ORDER BY updated_at DESC"
             ).fetchall()
@@ -1167,7 +1184,7 @@ class ProjectStore:
         except (OSError, PermissionError):
             pass
 
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             conn.execute(
                 "INSERT INTO projects (name, created_at, updated_at, mode, model, worker_model, project_name, project_path, skills, description, core_memory, model_params, worker_model_params, use_shared_memory, main_file, git_root_path, compile_on_save_partial, compile_on_save_full) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (name, now, now, mode, model, worker_model, project_name, abs_proj_path, json.dumps(_skills), description, "", json.dumps(_model_params), json.dumps(_worker_model_params), 0, "", os.path.abspath(git_root_path) if git_root_path else "", 1, 0),
@@ -1185,7 +1202,7 @@ class ProjectStore:
         return new_proj
 
     def delete(self, name: str) -> None:
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             conn.execute("DELETE FROM projects WHERE name = ?", (name,))
             conn.execute("DELETE FROM project_history WHERE project = ?", (name,))
         try:
@@ -1197,7 +1214,7 @@ class ProjectStore:
     def rename(self, old_name: str, new_name: str) -> bool:
         if self.exists(new_name):
             return False
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             row = conn.execute("SELECT * FROM projects WHERE name = ?", (old_name,)).fetchone()
             if row is None:
                 return False
@@ -1225,7 +1242,7 @@ class ProjectStore:
         raises :class:`ChatNotFoundError` rather than quietly returning some
         other chat's history.
         """
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             row = conn.execute(
                 "SELECT * FROM projects WHERE name = ?", (name,)
             ).fetchone()
@@ -1380,7 +1397,7 @@ class ProjectStore:
             except Exception:
                 pass
 
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             conn.execute(
                 """UPDATE projects SET updated_at=?, mode=?, model=?, worker_model=?, team_model=?, project_name=?, project_path=?,
                    skills=?, description=?, request=?, plan_text=?, subplans=?, results=?, core_memory=?, model_params=?, worker_model_params=?, use_shared_memory=?, main_file=?, git_root_path=?, compile_on_save_partial=?, compile_on_save_full=?, user_prompt_prefix=?, user_memory_mode=? WHERE name=?""",
@@ -1425,7 +1442,7 @@ class ProjectStore:
         message_id = None
         clean_attachments = attachments or []
         clean_client_message_id = str(client_message_id or "").strip()
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             if clean_client_message_id:
                 existing = conn.execute(
                     """
@@ -1579,7 +1596,7 @@ class ProjectStore:
         whatever is left over belongs to the last assistant message. Only two
         indexed columns are read, and nothing leaves the server but the counts.
         """
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             rows = conn.execute(
                 """
                 SELECT id, timestamp FROM project_activity
@@ -1652,7 +1669,7 @@ class ProjectStore:
         chunks: list[str] = []
         used = 0
         omitted = 0
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             rows = conn.execute(
                 """
                 SELECT content FROM project_activity
@@ -1728,7 +1745,7 @@ class ProjectStore:
         if since:
             exclude_sql += " AND timestamp >= ?"
             exclude_args = (*exclude_args, str(since))
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             if truncate_events and safe_limit != -1:
                 placeholders = ",".join("?" * len(truncate_events))
                 rows = conn.execute(
@@ -1783,7 +1800,7 @@ class ProjectStore:
         return activity
 
     def clear_project_history(self, name: str, chat_id: str = None) -> None:
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             if chat_id:
                 conn.execute("DELETE FROM project_history WHERE project = ? AND chat_id = ?", (name, chat_id))
                 conn.execute("DELETE FROM project_activity WHERE project = ? AND chat_id = ?", (name, chat_id))
@@ -1801,7 +1818,7 @@ class ProjectStore:
 
     def clear_all_chats(self, name: str) -> None:
         """Remove every project chat. The project is left with no chat."""
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             project = conn.execute("SELECT 1 FROM projects WHERE name = ?", (name,)).fetchone()
             if project is None:
                 raise ValueError(f"Project '{name}' not found")
@@ -1834,7 +1851,7 @@ class ProjectStore:
         """
         now = datetime.now(timezone.utc).isoformat()
         clean_superseded_by = str(superseded_by or "").strip()
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             anchor_id = self._resolve_chat_message_id(
                 conn,
                 name,
@@ -1966,12 +1983,12 @@ class ProjectStore:
         return row["core_memory_snapshot"]
 
     def get_chat_core_memory(self, name: str, chat_id: str) -> str:
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             row = conn.execute("SELECT core_memory FROM project_chats WHERE project = ? AND id = ?", (name, chat_id)).fetchone()
             return row["core_memory"] if row else ""
 
     def search_chat_content(self, name: str, query: str) -> list[dict]:
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             # We want to return chats that contain the query string in their history.
             # We will return the chat id, name, and a snippet of the matching content.
             # We group by chat_id to return each chat only once.
@@ -1989,7 +2006,7 @@ class ProjectStore:
 
     def get_chat_agent_state(self, name: str, chat_id: str) -> dict:
         """Return the persisted MemGPT working state for a chat ({} when absent)."""
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             row = conn.execute(
                 "SELECT agent_state FROM project_chats WHERE project = ? AND id = ?",
                 (name, chat_id),
@@ -2008,7 +2025,7 @@ class ProjectStore:
             payload = json.dumps(state or {}, ensure_ascii=False)
         except Exception:
             return
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             conn.execute(
                 "UPDATE project_chats SET agent_state = ? WHERE project = ? AND id = ?",
                 (payload, name, chat_id),
@@ -2016,7 +2033,7 @@ class ProjectStore:
 
     def get_chat_external_turns(self, name: str, chat_id: str) -> list[dict]:
         """Return the queued turns this chat received from another device ([] when none)."""
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             try:
                 row = conn.execute(
                     "SELECT external_turns FROM project_chats WHERE project = ? AND id = ?",
@@ -2041,7 +2058,7 @@ class ProjectStore:
         """
         if count <= 0:
             return
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             row = conn.execute(
                 "SELECT external_turns FROM project_chats WHERE project = ? AND id = ?",
                 (name, chat_id),
@@ -2065,7 +2082,7 @@ class ProjectStore:
         empty or zeroed row means "never measured", and the caller must keep
         estimating rather than report an empty window.
         """
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             row = conn.execute(
                 "SELECT context_usage FROM project_chats WHERE project = ? AND id = ?",
                 (name, chat_id),
@@ -2098,7 +2115,7 @@ class ProjectStore:
                     payload = json.dumps(usage, ensure_ascii=False)
             except (TypeError, ValueError):
                 payload = "{}"
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             conn.execute(
                 "UPDATE project_chats SET context_usage = ? WHERE project = ? AND id = ?",
                 (payload, name, chat_id),
@@ -2108,7 +2125,7 @@ class ProjectStore:
         """The tokens spent in a chat so far: ``prompt_tokens``, ``completion_tokens``,
         ``total_tokens``, ``requests`` and the same per agent under ``by_agent``
         ({} when nothing was recorded)."""
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             row = conn.execute(
                 "SELECT token_spend FROM project_chats WHERE project = ? AND id = ?",
                 (name, chat_id),
@@ -2137,7 +2154,7 @@ class ProjectStore:
         total = count("total_tokens") or prompt + completion
         if not total:
             return self.get_chat_token_spend(name, chat_id)
-        with _TOKEN_SPEND_LOCK, _conn(self.db_path) as conn:
+        with _TOKEN_SPEND_LOCK, _transaction(self.db_path) as conn:
             row = conn.execute(
                 "SELECT token_spend FROM project_chats WHERE project = ? AND id = ?",
                 (name, chat_id),
@@ -2168,7 +2185,7 @@ class ProjectStore:
 
     def list_chat_reasoning_efforts(self, name: str) -> dict:
         """Return ``{chat_id: effort}`` for the chats that override their model's effort."""
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             rows = conn.execute(
                 "SELECT id, reasoning_effort FROM project_chats WHERE project = ? AND reasoning_effort != ''",
                 (name,),
@@ -2178,7 +2195,7 @@ class ProjectStore:
 
     def get_chat_reasoning_effort(self, name: str, chat_id: str) -> str:
         """Return the reasoning effort chosen for a chat ("" when it follows the catalog)."""
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             row = conn.execute(
                 "SELECT reasoning_effort FROM project_chats WHERE project = ? AND id = ?",
                 (name, chat_id),
@@ -2193,7 +2210,7 @@ class ProjectStore:
         so a typo or a stale id cannot pass for a saved setting.
         """
         stored = normalize_chat_reasoning_effort(effort)
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             cursor = conn.execute(
                 "UPDATE project_chats SET reasoning_effort = ? WHERE project = ? AND id = ?",
                 (stored, name, chat_id),
@@ -2209,7 +2226,7 @@ class ProjectStore:
 
         An empty value means the chat follows the project's default for that role.
         """
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             rows = conn.execute(
                 "SELECT id, model, worker_model FROM project_chats WHERE project = ?",
                 (name,),
@@ -2230,7 +2247,7 @@ class ProjectStore:
         :class:`ChatNotFoundError` for an unknown chat.
         """
         stored = _validated_chat_model(role, model_id)
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             cursor = conn.execute(
                 f"UPDATE project_chats SET {role} = ? WHERE project = ? AND id = ?",
                 (stored, name, chat_id),
@@ -2254,7 +2271,7 @@ class ProjectStore:
         if role not in PROJECT_MODEL_ROLES:
             raise ValueError(f"Unknown project model role '{role}'")
         stored = validated_team_model(model_id)
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             cursor = conn.execute(
                 f"UPDATE projects SET {role} = ?, updated_at = ? WHERE name = ?",
                 (stored, datetime.now(timezone.utc).isoformat(), name),
@@ -2264,7 +2281,7 @@ class ProjectStore:
         return stored
 
     def update_chat_core_memory(self, name: str, chat_id: str, core_memory: str) -> None:
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             conn.execute("UPDATE project_chats SET core_memory = ? WHERE project = ? AND id = ?", (core_memory, name, chat_id))
 
     def create_chat(
@@ -2289,7 +2306,7 @@ class ProjectStore:
         now = datetime.now(timezone.utc).isoformat()
         effort = NEW_CHAT_REASONING_EFFORT
         pending_flag = 1 if (auto_title_pending and chat_id != tutorial_chat_id(name)) else 0
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             conn.execute(
                 "INSERT INTO project_chats (id, project, name, created_at, core_memory, reasoning_effort, model, worker_model, auto_title_pending) VALUES (?,?,?,?,?,?,?,?,?)",
                 (chat_id, name, chat_name, now, "", effort, stored_model, stored_worker, pending_flag),
@@ -2299,13 +2316,13 @@ class ProjectStore:
     def delete_chat(self, name: str, chat_id: str) -> None:
         # Any chat may be deleted, the last one included: a project with no
         # chat is a valid state, and the next message creates one.
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             conn.execute("DELETE FROM project_chats WHERE project = ? AND id = ?", (name, chat_id))
             conn.execute("DELETE FROM project_history WHERE project = ? AND chat_id = ?", (name, chat_id))
             conn.execute("DELETE FROM project_activity WHERE project = ? AND chat_id = ?", (name, chat_id))
 
     def rename_chat(self, name: str, chat_id: str, new_name: str) -> None:
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             conn.execute(
                 "UPDATE project_chats SET name = ?, auto_title_pending = 0 WHERE project = ? AND id = ?",
                 (new_name, name, chat_id),
@@ -2313,7 +2330,7 @@ class ProjectStore:
 
     def list_chat_auto_title_pending(self, name: str) -> dict[str, bool]:
         """Return ``{chat_id: True}`` for every chat awaiting first-leave auto-titling."""
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             rows = conn.execute(
                 "SELECT id FROM project_chats WHERE project = ? AND auto_title_pending != 0",
                 (name,),
@@ -2324,7 +2341,7 @@ class ProjectStore:
         """Return True when *chat_id* is still awaiting first-leave auto-titling."""
         if not chat_id or chat_id == tutorial_chat_id(name):
             return False
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             row = conn.execute(
                 "SELECT auto_title_pending FROM project_chats WHERE project = ? AND id = ?",
                 (name, chat_id),
@@ -2355,7 +2372,7 @@ class ProjectStore:
             return None, "not_eligible"
         if not force and chat_id == tutorial_chat_id(name):
             return None, "not_eligible"
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             row = conn.execute(
                 "SELECT name, auto_title_pending FROM project_chats WHERE project = ? AND id = ?",
                 (name, chat_id),
@@ -2399,7 +2416,7 @@ class ProjectStore:
         clean = str(new_name or "").strip()
         if not clean:
             return False
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             cursor = conn.execute(
                 "UPDATE project_chats SET name = ?, auto_title_pending = 0 "
                 "WHERE project = ? AND id = ? AND name = ?",
@@ -2492,7 +2509,7 @@ class ProjectStore:
         message_id: int | None = None,
         client_message_id: str = "",
     ) -> None:
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             now = datetime.now(timezone.utc).isoformat()
             source_chat_id = self._resolve_branch_source_chat_id(
                 conn,
@@ -2604,7 +2621,7 @@ class ProjectStore:
         left untouched and the edit continues on a branch. The anchor is a stable
         id for the same reason as ``supersede_chat_history_from_message``.
         """
-        with _conn(self.db_path) as conn:
+        with _transaction(self.db_path) as conn:
             now = datetime.now(timezone.utc).isoformat()
             anchor_id = self._resolve_chat_message_id(
                 conn,
