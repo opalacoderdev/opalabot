@@ -99,6 +99,7 @@ pyinstaller --name "OpalaBot" `
             --add-data="opalabot/gui;opalabot/gui" `
             --add-data="opalabot/icon.png;opalabot" `
             --add-data="opalabot/web_rag_seeds.json;opalabot" `
+            --add-data="opalabot/local_models.json;opalabot" `
             --add-data="icon.png;." `
             --add-data="opalabot/assetstore;opalabot/assetstore" `
             --add-data="opalabot/templates;opalabot/templates" `

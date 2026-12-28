@@ -2,7 +2,7 @@
 from PyInstaller.utils.hooks import collect_all
 from PyInstaller.utils.hooks import copy_metadata
 
-datas = [('opalabot/gui', 'opalabot/gui'), ('opalabot/icon.png', 'opalabot'), ('opalabot/web_rag_seeds.json', 'opalabot'), ('icon.png', '.'), ('opalabot/assetstore', 'opalabot/assetstore'), ('opalabot/templates', 'opalabot/templates'), ('opalabot/guides', 'opalabot/guides'), ('bin', 'bin'), ('config.yaml', '.'), ('skills', 'skills'), ('templates', 'templates'), ('mcp_plugins', 'mcp_plugins'), ('uninstall.sh', '.'), ('uninstall.ps1', '.')]
+datas = [('opalabot/gui', 'opalabot/gui'), ('opalabot/icon.png', 'opalabot'), ('opalabot/web_rag_seeds.json', 'opalabot'), ('opalabot/local_models.json', 'opalabot'), ('icon.png', '.'), ('opalabot/assetstore', 'opalabot/assetstore'), ('opalabot/templates', 'opalabot/templates'), ('opalabot/guides', 'opalabot/guides'), ('bin', 'bin'), ('config.yaml', '.'), ('skills', 'skills'), ('templates', 'templates'), ('mcp_plugins', 'mcp_plugins'), ('uninstall.sh', '.'), ('uninstall.ps1', '.')]
 binaries = [('C:\\Users\\gilza\\projetos\\OpalaBot\\.venv\\Lib\\site-packages\\winpty\\winpty-agent.exe', 'winpty')]
 hiddenimports = []
 # Cloud storage backends are imported lazily by opalabot.cloud.registry so that a
