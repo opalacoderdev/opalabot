@@ -363,6 +363,7 @@ When the user asks you to add, configure or switch a provider or model, do it yo
 * `/resume [name]`: reopen an earlier chat of this project; with no name, pick it from a list *(command-line interface only)*
 * `/continue`: continue the turn that was interrupted in this chat *(command-line interface only)*
 * `/alias [list | <name> <command> | remove <name>]`: list the command aliases (Claude Code names such as `/new`, `/plan`, `/status`, `/mcp`, `/login`, `/rewind`) or add and remove the user's own
+* `/guide [topic]`: the usage guide of the terminal, for the user to read (no topic: a menu of them) *(command-line interface only)*
 * `/thoughts [on|off]` / `/tools [on|off]`: show or hide reasoning and tool calls *(command-line interface only)*
 * `/compile [file.tex]`: compile the project with Tectonic *(command-line interface only)*
 * `/monitors [list|info|pause|resume|cancel|test]`: manage the background monitors, the same as `opalabot monitors` *(command-line interface only)*

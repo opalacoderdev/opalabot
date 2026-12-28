@@ -1298,18 +1298,19 @@ def analyze_image(file_path: str, prompt: str = "Describe this image in detail")
 # ─── Image generation ─────────────────────────────────────────────────────────
 # One tool, several providers: the transport lives in
 # `agenticblocks.blocks.image`, and which provider answers is a catalog entry
-# plus an api_base (/image-gen). The tool itself only knows
+# plus an api_base (Settings > Image Generation, or /image-gen). The tool itself only knows
 # "prompt in, file on disk out".
 
 _IMAGE_ERROR_GUIDANCE = {
     "auth": (
         "Tell the user the image model's API key is missing or was rejected, and "
-        "that they can set it with /providers set <id> api_key=..."
+        "that they can set it in the top bar under 'Edit Models', or with "
+        "/providers set <id> api_key=... in the terminal."
     ),
     "connection": (
         "Tell the user the image endpoint could not be reached: if it is a local "
         "server (LocalAI, Docker Model Runner, vLLM-Omni, Ollama), it must be "
-        "running and its api_base must match what /providers lists."
+        "running and its api_base must match what is registered in 'Edit Models' (/providers in the terminal)."
     ),
     "unsupported": (
         "Tell the user this endpoint has no image generation route. A local "
@@ -1326,11 +1327,12 @@ _IMAGE_ERROR_GUIDANCE = {
         "content filter. Report it to the user instead of retrying the same prompt."
     ),
     "unknown_route": (
-        "The configured image route does not exist. Tell the user to run "
-        "/image-gen route default."
+        "The configured image route does not exist. Tell the user to review "
+        "Settings > Image Generation, or to run /image-gen route default in the terminal."
     ),
     "not_configured": (
-        "Tell the user to choose an image model with /image-gen model."
+        "Tell the user to configure an image model in Settings > Image Generation, or with "
+        "/image-gen model in the terminal."
     ),
 }
 
@@ -4632,7 +4634,7 @@ def _require_user_memory_writes(tool: str) -> None:
     if _user_memory_mode() != "write":
         raise ValueError(
             f"{tool}: this project does not write to the user memory (its setting is "
-            f"'{_user_memory_mode()}'). The user can change it with /memory write."
+            f"'{_user_memory_mode()}'). The user can change it in the project settings, or with /memory write in the terminal."
         )
 
 

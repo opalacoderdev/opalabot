@@ -275,7 +275,7 @@ def verify_docker() -> dict[str, Any]:
         else:
             result["image_found"] = False
             result["ready"] = False
-            result["problem"] = f"Docker image '{image}' is not downloaded yet. Download it with /sandbox pull."
+            result["problem"] = f"Docker image '{image}' is not downloaded yet. Click 'Pull Image' to download it, or use /sandbox pull in the terminal."
             result["action_command"] = f"docker pull {image}"
     except Exception as e:
         result["problem"] = f"Error inspecting image '{image}': {e}"
@@ -337,7 +337,7 @@ def ensure_project_container(project_path: str = "") -> Tuple[bool, str]:
         pull="never",
     )
     if not ok and ("no such image" in info.lower() or "unable to find image" in info.lower()):
-        info += f" The image '{image}' is not downloaded; the user can download it with /sandbox pull."
+        info += f" The image '{image}' is not downloaded; pull it in Settings → Docker Sandbox, or with /sandbox pull in the terminal."
     return ok, info
 
 
@@ -358,7 +358,7 @@ def _start_container(project_path: str) -> tuple[str, str]:
     if not docker_bin:
         raise ValueError(
             "Docker sandbox is enabled but the 'docker' command-line binary was not found. "
-            "Please check Docker installation or turn the sandbox off with /sandbox off."
+            "Please check Docker installation or disable Sandboxing in Settings (/sandbox off in the terminal)."
         )
     ok, info = ensure_project_container(project_path)
     if not ok:

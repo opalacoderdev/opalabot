@@ -1,6 +1,6 @@
 """``opalabot setup local``: the local model of the quick start, without a menu.
 
-For a front-end that shows its own (the GUI's installer; docs/specs/gui_cli_contract.md §13).
+For a front-end that shows its own.
 ``--list`` describes the models, the machine and Ollama; ``--model <id>`` downloads one and
 registers it. Nothing asks: what the quick start would ask about is refused with a ``code``
 that names the option which consents to it, so the front-end can put the question itself.

@@ -7,6 +7,9 @@ chat-orchestrator system prompt are all read from them. Nothing here duplicates 
 prose into Python constants or into the front-end translation bundles, so the tutorial
 cannot drift between the menu and the model's memory.
 
+``terminal.<lang>.md`` is a second guide in the same format, for who works in the terminal:
+`/guide` prints it (``guide="terminal"`` below), and no prompt carries it.
+
 Guide format: free Markdown up to the first topic heading (the intro), then one section
 per topic introduced by::
 
@@ -59,18 +62,18 @@ def resolve_lang(requested: Optional[str] = None) -> str:
     return normalize_lang(tag)
 
 
-def guide_path(lang: Optional[str] = None) -> str:
+def guide_path(lang: Optional[str] = None, guide: str = "tutorial") -> str:
     """Absolute path of the guide file for ``lang``."""
-    return os.path.join(GUIDES_DIR, f"tutorial.{normalize_lang(lang)}.md")
+    return os.path.join(GUIDES_DIR, f"{guide}.{normalize_lang(lang)}.md")
 
 
-def load_guide(lang: Optional[str] = None) -> str:
+def load_guide(lang: Optional[str] = None, guide: str = "tutorial") -> str:
     """Return the raw Markdown of the guide.
 
     Raises ``FileNotFoundError`` if the guide is missing from the installation rather
     than returning an empty tutorial that would look like a working one.
     """
-    with open(guide_path(lang), "r", encoding="utf-8") as handle:
+    with open(guide_path(lang, guide), "r", encoding="utf-8") as handle:
         return handle.read()
 
 
@@ -113,17 +116,17 @@ def load_intro(lang: Optional[str] = None) -> str:
     return _parse(load_guide(lang))[0]
 
 
-def load_topics(lang: Optional[str] = None) -> list[dict]:
+def load_topics(lang: Optional[str] = None, guide: str = "tutorial") -> list[dict]:
     """Every topic as ``{"id", "question", "answer"}``, in guide order."""
-    return _parse(load_guide(lang))[1]
+    return _parse(load_guide(lang, guide))[1]
 
 
-def topic_menu(lang: Optional[str] = None) -> list[dict]:
+def topic_menu(lang: Optional[str] = None, guide: str = "tutorial") -> list[dict]:
     """The menu payload sent to the front-end: ids and questions, without answers."""
-    return [{"id": t["id"], "question": t["question"]} for t in load_topics(lang)]
+    return [{"id": t["id"], "question": t["question"]} for t in load_topics(lang, guide)]
 
 
-def get_topic(topic_id: str, lang: Optional[str] = None) -> Optional[dict]:
+def get_topic(topic_id: str, lang: Optional[str] = None, guide: str = "tutorial") -> Optional[dict]:
     """Return one topic, or ``None`` when ``topic_id`` names no topic.
 
     Callers must surface the ``None`` as an error. Substituting the closest match would
@@ -131,7 +134,7 @@ def get_topic(topic_id: str, lang: Optional[str] = None) -> Optional[dict]:
     fallback the project forbids.
     """
     wanted = str(topic_id or "").strip()
-    for topic in load_topics(lang):
+    for topic in load_topics(lang, guide):
         if topic["id"] == wanted:
             return topic
     return None

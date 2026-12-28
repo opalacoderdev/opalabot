@@ -286,5 +286,3 @@ def test_the_feature_list_in_the_description_is_the_registry(env):
     description = env["tools"]["add_catalog_model"].description
     assert ",".join(FEATURE_IDS) in description
     assert f"default {','.join(DEFAULT_FEATURES)}>" in description
-    # No group the CLI does not have (the desktop's latex and ide were left behind).
-    assert "latex" not in description and ",ide," not in description

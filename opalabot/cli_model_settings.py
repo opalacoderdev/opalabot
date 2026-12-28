@@ -26,7 +26,7 @@ from . import terminal as T
 # The module, not its names: cli_catalog imports cli_commands, which imports this
 # module at its end, so with cli_catalog imported first its names do not exist yet.
 from . import cli_catalog
-from .cli_commands import REPLState, _registry
+from .cli_commands import REPLState, _registry, catalog_entry, main_agent_model
 from .i18n import _
 
 #: The windows the `/num-ctx` menu offers besides "auto".
@@ -35,22 +35,14 @@ NUM_CTX_CHOICES = (8192, 16384, 32768, 65536, 131072)
 
 def chat_model_entry(state: REPLState) -> dict | None:
     """The catalog entry of the model this chat's main agent runs on, or None (reported)."""
-    from .config import get_agent_model
-    from .models_store import get_model, get_model_by_runtime_id, resolve_runtime_model_id
-
     if not state.project.current_chat_id:
         T.info(_("cli_no_chats"))
         return None
-    # Resolved as `build_chat_orchestrator` (and /effort) resolve it.
-    model = get_agent_model(
-        "memgpt",
-        get_agent_model("chat_agent", state.project.active_model or "", purpose="the chat agent"),
-        purpose="the chat agent",
-    )
+    model = main_agent_model(state.project)
     if not model:
         T.error(_("cli_model_settings_no_model"))
         return None
-    entry = get_model(model) or get_model_by_runtime_id(resolve_runtime_model_id(model))
+    entry = catalog_entry(model)
     if entry is None:
         T.error(_("cli_model_settings_not_in_catalog", model=model))
         return None

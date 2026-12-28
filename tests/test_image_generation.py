@@ -438,6 +438,7 @@ def test_generate_image_reports_configuration_problem_without_calling_provider(t
 
     result = _run_tool(prompt="x")
     assert result.startswith("CRITICAL ERROR")
+    assert "Settings > General > Image Generation" in result
     assert "/image-gen model" in result
 
 

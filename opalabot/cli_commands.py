@@ -237,7 +237,7 @@ _registry = CommandRegistry()
 #: explicit and does not depend on which module imported first. A command
 #: missing from this map is a bug the help would hide, so a test fails on it.
 COMMAND_GROUPS: dict[str, tuple[str, ...]] = {
-    "help_group_session": ("/help", "/mode", "/cost", "/usage", "/hooks", "/continue", "/alias",
+    "help_group_session": ("/help", "/guide", "/mode", "/cost", "/usage", "/hooks", "/continue", "/alias",
                            "/thoughts", "/tools", "/sandbox", "/web-search", "/exit"),
     "help_group_projects": ("/project", "/list", "/load", "/delete", "/prompt-prefix", "/memory"),
     "help_group_chats": ("/clear", "/resume", "/rename", "/chat", "/effort", "/history",
@@ -1283,6 +1283,26 @@ async def cmd_chat(state: REPLState, args: list[str]) -> str | None:
     return "continue"
 
 
+def main_agent_model(project) -> str:
+    """The model the chat's main agent runs on, resolved as `build_chat_orchestrator` does."""
+    from .config import get_agent_model
+
+    return get_agent_model(
+        "memgpt",
+        get_agent_model("chat_agent", project.active_model or "", purpose="the chat agent"),
+        purpose="the chat agent",
+    )
+
+
+def catalog_entry(model: str) -> dict | None:
+    """The catalog entry behind *model* (a catalog id or a runtime id)."""
+    from .models_store import get_model, get_model_by_runtime_id, resolve_runtime_model_id
+
+    if not model:
+        return None
+    return get_model(model) or get_model_by_runtime_id(resolve_runtime_model_id(model))
+
+
 @_registry.register("/effort", usage="[default | low | medium | high | xhigh | max]",
                     description="Choose the reasoning effort of this chat",
                     cli_only=True, details="\n".join((
@@ -1312,7 +1332,7 @@ async def cmd_effort(state: REPLState, args: list[str]) -> str | None:
 
     # The models and their catalog entries are resolved the way
     # `build_chat_orchestrator`, `run_skill` and `get_agent_llm_kwargs` resolve them.
-    orchestrator = get_agent_model("memgpt", get_agent_model("chat_agent", state.project.active_model or "", purpose="the chat agent"), purpose="the chat agent")
+    orchestrator = main_agent_model(state.project)
     worker = get_agent_model("worker", state.project.active_worker_model or state.project.active_model or "")
 
     def _entry(model: str) -> dict | None:
@@ -1767,6 +1787,7 @@ from . import cli_model_settings  # noqa: E402,F401  (import for side effect)
 from . import cli_settings  # noqa: E402,F401  (import for side effect)
 from . import cli_connectors  # noqa: E402,F401  (import for side effect)
 from . import cli_quickstart  # noqa: E402,F401  (import for side effect)
+from . import cli_guide  # noqa: E402,F401  (import for side effect)
 from . import cli_connect  # noqa: E402,F401  (import for side effect)
 
 
