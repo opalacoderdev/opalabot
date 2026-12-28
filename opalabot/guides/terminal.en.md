@@ -526,7 +526,7 @@ feature (`/features +images`).
 
 **Docker sandbox (`/sandbox`)** — see *What is the Docker sandbox and how does it work?*
 
-**Hooks** — kept in the file `~/.opalabot/hooks.json`: see *How do I use hooks?*
+**Hooks** — kept in the file `~/.opalabot/hooks.json`: see *How do I use plugins and hooks?*
 
 ## self-config :: Can OpalaBot configure itself?
 
@@ -793,7 +793,8 @@ agent a specialised job.
   is used instead of a skill of the same name that comes with OpalaBot.
 
 The agent needs the `skills` feature (`/features +skills`). Each active skill adds its
-description to every request, so activate only what you use.
+description to every request, so activate only what you use. Skills can also come in a plugin:
+see *How do I use plugins and hooks?*
 
 ## skill-pack :: How do I use the engineering skills (grill-with-docs, tdd, code-review…)?
 
@@ -1168,22 +1169,40 @@ catalog entry takes your app's bearer token instead.
   again. `/connectors disconnect <name> --forget` deletes the stored credentials.
 - `/help /connectors` has every form of the command.
 
-## hooks :: How do I use hooks?
+## plugins-hooks :: How do I use plugins and hooks?
+
+**A plugin** is a folder in Claude Code's layout that brings hooks, MCP servers and skills
+together:
+
+```
+/plugins install ~/my-plugin       # shows the commands it runs, and asks
+/plugins                           # the installed ones, and what each brings
+/plugins off my-plugin             # on turns it back on; remove deletes it
+/plugins approval my-plugin mode   # its tools follow the chat's mode
+```
+
+An installed plugin works in every project. Its skills are run as `/<plugin>:<skill>`, and its
+MCP tools ask before every call unless you choose `mode`. Agents, commands and other parts
+OpalaBot does not use are listed when you install it. The same from the shell:
+`opalabot plugin install <folder>`.
 
 **A hook** is a command of yours that OpalaBot runs at a fixed moment. They are kept in
 `~/.opalabot/hooks.json`, never in a project, and `/hooks` lists them:
 
 | Event | When it runs |
 |---|---|
+| `UserPromptSubmit` | You sent a message: what it prints is added for the agent, and exit code 2 refuses the message |
+| `Stop` | The answer is complete: exit code 2 sends the agent back to work |
 | `PreCompact`, `PostCompact` | Before and after the conversation is summarised |
+| `SessionEnd` | You leave the chat |
 
-This one adds your notes to what the summary must keep:
+This one runs the tests whenever the agent says it is done, and sends it back when they fail:
 
 ```json
-{"hooks": {"PreCompact": [{"hooks": [
-  {"type": "command", "command": "cat notes.md", "timeout": 30}
+{"hooks": {"Stop": [{"hooks": [
+  {"type": "command", "command": "python -m pytest -q 1>&2 || exit 2", "timeout": 300}
 ]}]}}
 ```
 
-`/help /hooks` has the details. Write only hooks whose commands you trust: they run with your
-permissions.
+`/help /hooks` has the details. Install only plugins, and write only hooks, whose commands you
+trust: they run with your permissions.

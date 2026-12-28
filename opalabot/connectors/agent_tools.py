@@ -80,19 +80,25 @@ class GatedConnectorCaller:
         return result
 
 
-def _enabled_connectors() -> list[store.Connector]:
+def _enabled_connectors(registered: bool = True) -> list[store.Connector]:
     try:
-        return [c for c in store.list_connectors() if c.enabled and store.active_tool_specs(c)]
+        return [c for c in store.list_connectors() if c.enabled and store.active_tool_specs(c)
+                and (registered or not store.is_registered(c.id))]
     except store.ConnectorStoreError as exc:
         # The Connectors panel shows this error; the chat keeps working without them.
         log.warning("%s", exc)
         return []
 
 
-def build_connector_tools() -> list[Any]:
-    """The tools of every enabled connector, as agent Blocks."""
+def build_connector_tools(*, registered: bool = True) -> list[Any]:
+    """The tools of every enabled connector, as agent Blocks.
+
+    Without *registered*, only the servers of the installed plugins: what a model
+    without the ``connectors`` feature holds, since installing the plugin is what
+    asked for them.
+    """
     tools: list[Any] = []
-    for connector in _enabled_connectors():
+    for connector in _enabled_connectors(registered):
         specs = []
         for raw in store.active_tool_specs(connector):
             try:
@@ -155,13 +161,18 @@ def _server_instructions(connectors) -> str:
     )
 
 
-def connectors_prompt_block() -> str:
-    """The system-prompt section describing the connected services ('' when none)."""
-    connectors = _enabled_connectors()
+def connectors_prompt_block(*, registered: bool = True) -> str:
+    """The system-prompt section describing the connected services ('' when none).
+
+    *registered* as in `build_connector_tools`.
+    """
+    connectors = _enabled_connectors(registered)
     if not connectors:
         return ""
     lines = "\n".join(
-        f"- **{c.name}**: tools named `{tool_prefix(c.id)}<tool>`" for c in connectors
+        f"- **{c.name}**: tools named `{tool_prefix(c.id)}<tool>`"
+        + (f" (from the plugin {c.plugin})" if c.plugin else "")
+        for c in connectors
     )
     return (
         "\n## Connectors (external MCP services)\n"

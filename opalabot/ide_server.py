@@ -6141,7 +6141,8 @@ class AsyncHTTPServer:
                         "name": name,
                         "description": s["description"],
                         "active": name in active_names,
-                        "mandatory": name in MANDATORY_SKILLS,
+                        # A plugin's skills are on while the plugin is (`/plugins`).
+                        "mandatory": name in MANDATORY_SKILLS or bool(s.get("plugin")),
                         "hasIcon": resolve_skill_icon_path(s) is not None,
                         "installedLocally": installed_locally,
                         "updatable": asset is not None,

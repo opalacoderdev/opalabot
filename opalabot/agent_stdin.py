@@ -2734,11 +2734,26 @@ async def handle_run(data: dict):
     _unattended_monitor_id = monitor_id or None
     try:
         with keep_awake.TurnHold(_warning_from_thread()):
+            await _open_plugin_servers(data)
             return await _handle_run(data)
     finally:
         _unattended_monitor = None
         _unattended_monitor_id = None
         _release_turn_lease(lease)
+
+
+async def _open_plugin_servers(data: dict) -> None:
+    """Connect the plugins' MCP servers: the agent is built with the tools they list."""
+    from opalabot import agent_plugins as plugins
+    from opalabot.connectors import plugin_servers
+    from opalabot.connectors.store import ConnectorStoreError
+
+    plugins.report_broken(_report_warning)
+    path = data.get("project_path") or getattr(current_project, "project_path", "") or os.getcwd()
+    try:
+        await plugin_servers.sync(path, _report_warning)
+    except ConnectorStoreError as exc:
+        _report_warning(str(exc))
 
 
 async def _handle_run(data: dict):

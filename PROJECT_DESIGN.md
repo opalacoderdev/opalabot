@@ -1230,7 +1230,7 @@ is up in under 2.5 s, and by the time a question was typed the stack had loaded.
 - **An unknown topic is an error** that names the known ones, never the nearest match.
 - **It is checked against the program** (`tests/test_cli_guide.py`): every slash command, parameter and feature group it names must exist, and both languages have the same topics in the same order. A change to a command changes the guide in the same commit.
 
-These improvements (2.20.3, 2.20.9 to 2.20.12) were written in the `opalabotcli` repository and brought here on 28/12/2026. What it also has and was not brought: the agent over ACP, plugins, the hooks `UserPromptSubmit`, `Stop` and `SessionEnd`, and its changes to connectors and monitors.
+These improvements (2.20.3, 2.20.9 to 2.20.12, 2.28) were written in the `opalabotcli` repository and brought here on 28/12/2026. What it also has and was not brought: the agent over ACP, its own OAuth client document (OpalaBot has one), and opening a terminal when a monitor's notification is clicked (here it opens the window).
 
 #### 2.20.1 Distribution
 
@@ -1352,6 +1352,8 @@ A *connector* is the user's registration of one MCP server, whose tools become t
 - **Not covered yet**: per-project scoping (a connector is global); MCP resources, prompts and server-initiated sampling/elicitation (only tools are bridged); the agent's helper workers do not receive connector tools; the web-search MCP backend (`web_search_config._mcp_search`) still uses its own single-tool client rather than the bridge.
 
 
+**MCP server `instructions`:** `MCPClientBridge.instructions` holds them, they are cached with the connector's tool catalog, and `connectors_prompt_block` quotes them (at most `MAX_INSTRUCTIONS_CHARS` per server) as guidance for that server's own tools only, since a third party wrote them. The servers an ACP client hands to its session reach the model whatever its features are, since the client asked for them; the `connectors` feature governs only the connectors the user registered (`build_connector_tools(session_only=)`).
+
 #### 2.25.1 The Agent Registers and Connects MCP Servers (`opalabot/connectors/admin_tools.py`)
 
 Connectors could be registered only by the user (the panel, `/connectors`), so an agent asked to "connect to X" could only hand commands back. The prompt feature **`connector_setup`** (a group of its own, beside `connectors`, which grants the *use* of connected servers' tools, and `catalog`, whose arrangement it copies) grants seven tools: `list_connectors` (safe; the registry and the presets, never a secret), `add_connector_preset`, `add_connector` (HTTP or stdio), `connect_connector`, `disconnect_connector`, `update_connector` (name, on/off, which tools, call timeout) and `remove_connector`. It is a separate group so a model that only *uses* connectors does not pay for the management tools (`tokens`/`detailed_tokens` in `PROMPT_FEATURES`), and so the user picks per model, in the Edit Models dialog, whether it may set connectors up; both profiles carry the group (the SKILL.md section is marked `<!-- if connector_setup -->`, one guidance line under `concise`), so a profile still changes only how much the agent is told, never what it can do.
@@ -1406,12 +1408,28 @@ A chat can **compact** its context the way Claude Code's `/compact` does: the mo
 
 ### 2.28 User Hooks (`opalabot/hooks.py`)
 
-Commands OpalaBot runs at fixed moments, in Claude Code's format and with its exit-code contract. Only the compaction events exist so far (`PreCompact`, `PostCompact`, §2.27); `HOOK_EVENTS` is where a new event is declared, with whether it can be blocked.
+Commands OpalaBot runs at fixed moments, in Claude Code's format and with its exit-code contract. The events are `PreCompact` and `PostCompact` (§2.27) and, for a conversation, `UserPromptSubmit`, `Stop` and `SessionEnd` (`opalabot/turn_hooks.py`); `HOOK_EVENTS` is where a new event is declared, with whether it can be blocked.
 
 - **Configuration lives only in `<opalabot home>/hooks.json`**: `{"hooks": {"<Event>": [{"matcher": "<regex>", "hooks": [{"type": "command", "command": "...", "timeout": 60}]}]}}`. A hook is a command run on this machine, so a project folder — possibly mirrored from another device (§2.15) — can never bring one along. `matcher` is matched in full against the event's subject (the trigger, `manual` or `auto`, for compactions); empty or `*` matches all. No file means no hooks; a file that cannot be read or validated (unknown event, wrong types, a bad regular expression, a timeout outside 1–600 s) raises `HookConfigError` naming the place, and the operation that wanted to run the hooks fails with it rather than running some hooks and silently skipping others.
 - **Execution**: through the system shell, one after the other in configuration order, in a worker thread, with the project folder as working directory, the event as JSON on standard input (`hook_event_name` plus the event's fields) and `OPALABOT_HOOK_EVENT`/`OPALABOT_PROJECT_DIR` in the environment; no console window on Windows. Exit 0 is success and its standard output is used by the event; exit 2 blocks an event that can be blocked (standard error is the reason, and later hooks of that event do not run) and is an ordinary failure elsewhere; any other code, a timeout or a command that cannot start is a non-blocking failure, reported to the user. Output over 20,000 characters is not used and the run is reported as failed, rather than cut.
+- **Exec form**: with `args`, `command` is a program started directly, no shell; `${CLAUDE_PROJECT_DIR}` is replaced in both, and the variable is set for every hook. `async`, `asyncRewake`, `if`, `shell` and `onFailure: "block"` are refused as configuration errors, since ignoring them would change what the user wrote. A hook leads its own process group: its timeout, or interrupting the turn, stops it with its children.
+- **`UserPromptSubmit`** runs in the turn engine, so in every front-end and in monitors' turns, with the line as typed: before a skill is expanded or anything is stored. Its output goes to the model after the prompt and is not stored in the chat. A refusal, or a broken `hooks.json`, ends the turn with an error and stores nothing.
+- **`Stop`** runs when the answer is complete, not after an interruption, a failure or a denied action. Exit 2, or `additionalContext`, sends the agent on with a system-role message, at most `MAX_STOP_CONTINUATIONS` times a turn (Claude Code resets its count at each tool call; here the bound is per turn). The earlier answer stays in the turn's text as progress. A broken `hooks.json` is only reported here, so the answer is not lost.
+- **`SessionEnd`** runs in the terminal when it leaves a chat: `clear` (`/clear`, `/chat new`), `resume` (another chat or project), `prompt_input_exit`, `other` (one-shot and piped runs). Not in the window, whose chats have no end, nor when the process is killed. The turns of an external agent (§2.34) run none of these hooks: that agent has its own.
+- **JSON output** (`UserPromptSubmit`, `Stop`, exit 0): `decision`, `reason`, `hookSpecificOutput.additionalContext`, `continue`, `stopReason`, `systemMessage`.
 - **`/hooks`** (both front-ends) lists the configured commands and the file's path, or the configuration error; `/help /hooks` documents the events and shows an example.
-- **Tests**: `tests/test_compaction_hooks.py`.
+- **Tests**: `tests/test_compaction_hooks.py`, `tests/test_turn_hooks.py`.
+
+#### 2.28.1 Plugins (`opalabot/agent_plugins.py`, `opalabot/connectors/plugin_servers.py`, `opalabot/cli_plugins.py`)
+
+A plugin is a folder in Claude Code's layout: `hooks/hooks.json`, `.mcp.json`, `skills/`, and an optional `.claude-plugin/plugin.json` whose `hooks`, `mcpServers` and `skills` keys add to those places.
+
+- **Installed plugins live only in `<opalabot home>/plugins/<name>/`**, as hooks do and for the same reason. `/plugins install` and `opalabot plugin install` copy the folder after showing every command it runs. `plugins.json` keeps the user's choices (on or off, approval), which survive an update. `${CLAUDE_PLUGIN_DATA}` is `<home>/plugins-data/<name>/`, kept when the plugin is removed.
+- **An installed plugin is in use in every project and for every model**: its hooks run after the user's; its skills are active as `<plugin>:<skill>` without `skills.yaml`; its servers need no `connectors` feature, and the prompt names the plugin each comes from. In the window, the skill list shows its skills as always on, and the Connectors panel lists its servers, which only `/plugins` and `opalabot plugin` change.
+- **Servers are connectors in memory** (`store.set_plugin_connectors`), never in the registry or in an export. Before each turn `plugin_servers.sync` opens the ones not open, in the project's folder and with `CLAUDE_PROJECT_DIR`, `CLAUDE_PLUGIN_ROOT` and `CLAUDE_PLUGIN_DATA` set, and closes those that are gone. A server that fails is reported once per reason and tried again next turn, except after a slow failure. One the user already has is not opened twice. Their tools ask at every call (`always`) unless the user chooses `mode`.
+- **Nothing is dropped in silence**: components and hook events this program does not have are named at installation and in the list. What would run differently than written (`${user_config...}`, an `async` hook, a path outside the plugin) makes the plugin unusable, with the reason.
+- **Not supported**: marketplaces, `userConfig`, MCP bundles, servers of type `sse` and `ws`, OAuth for a plugin's server.
+- **Tests**: `tests/test_plugins.py`.
 
 ### 2.29 Skills in Claude Code's Format (`opalabot/skills.py`, `opalabot/skill_invocation.py`)
 

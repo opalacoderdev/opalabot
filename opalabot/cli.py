@@ -1587,6 +1587,10 @@ def main() -> None:
         from .setup_cli import main as setup_main
 
         sys.exit(setup_main(sys.argv[2:]))
+    if sys.argv[1:2] == ["plugin"]:
+        from .cli_plugins import main as plugin_main
+
+        sys.exit(plugin_main(sys.argv[2:]))
 
 
     parser = build_parser()

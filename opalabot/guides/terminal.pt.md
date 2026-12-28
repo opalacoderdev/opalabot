@@ -543,7 +543,7 @@ funcionalidade `images` (`/features +images`).
 
 **Sandbox Docker (`/sandbox`)** — veja *O que é o sandbox Docker e como ele funciona?*
 
-**Hooks** — ficam no arquivo `~/.opalabot/hooks.json`: veja *Como uso hooks?*
+**Hooks** — ficam no arquivo `~/.opalabot/hooks.json`: veja *Como uso plugins e hooks?*
 
 ## self-config :: O OpalaBot consegue se configurar sozinho?
 
@@ -816,7 +816,8 @@ um trabalho especializado.
   é usada no lugar de uma skill de mesmo nome que vem com o OpalaBot.
 
 O agente precisa da funcionalidade `skills` (`/features +skills`). Cada skill ativa acrescenta
-a descrição dela a toda requisição, então ative só o que você usa.
+a descrição dela a toda requisição, então ative só o que você usa. Skills também
+podem vir num plugin: veja *Como uso plugins e hooks?*
 
 ## skill-pack :: Como uso as skills de engenharia (grill-with-docs, tdd, code-review…)?
 
@@ -1202,22 +1203,39 @@ entrada **X (somente leitura)** do catálogo usa o bearer token do seu app.
   de novo. `/connectors disconnect <nome> --forget` apaga as credenciais salvas.
 - `/help /connectors` traz todas as formas do comando.
 
-## hooks :: Como uso hooks?
+## plugins-hooks :: Como uso plugins e hooks?
+
+**Um plugin** é uma pasta no formato do Claude Code que reúne hooks, servidores MCP e skills:
+
+```
+/plugins install ~/meu-plugin       # mostra os comandos que ele roda, e pergunta
+/plugins                            # os instalados, e o que cada um traz
+/plugins off meu-plugin             # on liga de novo; remove apaga
+/plugins approval meu-plugin mode   # as ferramentas dele seguem o modo do chat
+```
+
+Um plugin instalado vale em todos os projetos. As skills dele rodam como `/<plugin>:<skill>`, e
+as ferramentas MCP perguntam antes de cada chamada, a menos que você escolha `mode`. Agentes,
+comandos e outras partes que o OpalaBot não usa são listados na instalação. O mesmo pelo shell:
+`opalabot plugin install <pasta>`.
 
 **Um hook** é um comando seu que o OpalaBot roda num momento fixo. Eles ficam em
 `~/.opalabot/hooks.json`, nunca num projeto, e `/hooks` os lista:
 
 | Evento | Quando roda |
 |---|---|
+| `UserPromptSubmit` | Você enviou uma mensagem: o que ele imprime é acrescentado para o agente, e o código de saída 2 recusa a mensagem |
+| `Stop` | A resposta terminou: o código de saída 2 manda o agente de volta ao trabalho |
 | `PreCompact`, `PostCompact` | Antes e depois de a conversa ser resumida |
+| `SessionEnd` | Você sai do chat |
 
-Este acrescenta as suas notas ao que o resumo precisa guardar:
+Este roda os testes sempre que o agente diz que terminou, e o manda de volta quando falham:
 
 ```json
-{"hooks": {"PreCompact": [{"hooks": [
-  {"type": "command", "command": "cat notes.md", "timeout": 30}
+{"hooks": {"Stop": [{"hooks": [
+  {"type": "command", "command": "python -m pytest -q 1>&2 || exit 2", "timeout": 300}
 ]}]}}
 ```
 
-`/help /hooks` traz os detalhes. Escreva só hooks cujos comandos você conhece e confia: eles
-rodam com as suas permissões.
+`/help /hooks` traz os detalhes. Instale só plugins, e escreva só hooks, cujos comandos você
+conhece e confia: eles rodam com as suas permissões.
