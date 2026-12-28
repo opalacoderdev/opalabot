@@ -7,6 +7,7 @@ import pytest
 
 from opalabot import models_store, project
 from opalabot.project import ProjectStore
+from opalabot.user_memory import UserMemoryStore
 
 
 @pytest.fixture
@@ -44,6 +45,15 @@ def test_the_model_store_leaves_nothing_open(tmp_path, monkeypatch, opened):
     monkeypatch.setattr(models_store, "_resolve_db_path", lambda: tmp_path / "s.db")
     monkeypatch.setattr(models_store, "_MODELS_CACHE", None)
     models_store.load_models()
+    assert opened and not any(map(_is_open, opened))
+
+
+def test_the_user_memory_leaves_nothing_open(tmp_path, opened):
+    memory = UserMemoryStore(str(tmp_path / "s.db"))
+    entry = memory.add("Prefers short answers")
+    assert [e["content"] for e in memory.list()] == ["Prefers short answers"]
+    memory.remove(entry["id"])
+    assert memory.list() == []
     assert opened and not any(map(_is_open, opened))
 
 

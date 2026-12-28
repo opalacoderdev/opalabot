@@ -145,11 +145,11 @@ class UserMemoryStore:
     """User memory in the sessions database (the one `ProjectStore` uses)."""
 
     def __init__(self, db_path: str | None = None):
-        from .project import _conn, _init_schema
+        from .project import _init_schema, _transaction
         from .config import DEFAULT_DB_PATH
 
         self.db_path = db_path or DEFAULT_DB_PATH
-        self._conn = _conn
+        self._transaction = _transaction
         # Built on every prompt render; the schema needs creating once per
         # database and process, not once per call.
         if self.db_path not in _SCHEMA_READY:
@@ -157,7 +157,7 @@ class UserMemoryStore:
             _SCHEMA_READY.add(self.db_path)
 
     def list(self) -> list[dict]:
-        with self._conn(self.db_path) as conn:
+        with self._transaction(self.db_path) as conn:
             rows = conn.execute(
                 "SELECT * FROM user_memory WHERE deleted_at = '' ORDER BY id"
             ).fetchall()
@@ -195,7 +195,7 @@ class UserMemoryStore:
         if author not in (AUTHOR_AGENT, AUTHOR_USER):
             raise UserMemoryError(f"Unknown author {author!r}.")
         now = _now()
-        with self._conn(self.db_path) as conn:
+        with self._transaction(self.db_path) as conn:
             # BEGIN IMMEDIATE: the budget check and the insert are one step, so two
             # projects writing at once cannot both pass a check meant for one.
             conn.execute("BEGIN IMMEDIATE")
@@ -212,7 +212,7 @@ class UserMemoryStore:
         """Change an entry's text. The user's edit makes the entry the user's own:
         an edited question no longer takes it back (`remove_written_since`)."""
         text = _clean_content(content)
-        with self._conn(self.db_path) as conn:
+        with self._transaction(self.db_path) as conn:
             conn.execute("BEGIN IMMEDIATE")
             if self._active(conn, entry_id) is None:
                 raise UserMemoryError(f"There is no user memory entry #{entry_id}.")
@@ -226,7 +226,7 @@ class UserMemoryStore:
 
     def remove(self, entry_id: int) -> dict:
         """Soft-delete an entry and return it. Unknown or removed ids are refused."""
-        with self._conn(self.db_path) as conn:
+        with self._transaction(self.db_path) as conn:
             row = self._active(conn, entry_id)
             if row is None:
                 raise UserMemoryError(f"There is no user memory entry #{entry_id}.")
