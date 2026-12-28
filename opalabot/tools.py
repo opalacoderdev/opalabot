@@ -599,6 +599,23 @@ def _decode_escape_sequences(s: str) -> str:
         .replace(r"\\", "\\")
     )
 
+def _load_tool_json(text: str, field: str):
+    """Parse a JSON tool argument without mangling what is inside it.
+
+    `_decode_escape_sequences` is for models that emit a literal `\\n` where a
+    newline belongs, and it fires on any string holding `\\n`, `\\t` or `\\r`. Run
+    over valid JSON it would turn `\\top` into a tab followed by "op", so the repair
+    is tried only after a real parse failure.
+    """
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as first:
+        try:
+            return json.loads(_decode_escape_sequences(text))
+        except json.JSONDecodeError:
+            raise ValueError(f"{field} is not valid JSON: {first}") from first
+
+
 # Characters that let a "safe" first word run or write something else: redirection
 # and pipes, statement separators (cmd `&`, PowerShell and sh `;`, a new line),
 # and the subexpressions and escapes through which `echo $(Remove-Item x)` runs
