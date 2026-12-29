@@ -1,5 +1,6 @@
 """Plugins in Claude Code's layout: hooks, MCP servers and skills (PROJECT_DESIGN 2.28.1)."""
 import asyncio
+import io
 import json
 import os
 import sys
@@ -73,7 +74,7 @@ def test_a_plugins_hooks_run_after_the_users_with_its_folder(home, source, tmp_p
 
     mine, theirs = run()
     assert mine.output == "mine"
-    assert theirs.output == f"{home / 'plugins' / 'demo' / 'x'} True"
+    assert theirs.output == f"{home / 'plugins' / 'demo'}/x True"  # the rest of the argument is as written
     assert theirs.command.startswith("plugin demo: ")
     plugins.set_enabled("demo", False)
     assert [r.output for r in run()] == ["mine"]
@@ -205,9 +206,18 @@ def test_a_plugin_broken_after_installation_is_reported_once_and_not_used(home, 
     assert plugins.active() == []
 
 
+def test_a_terminal_that_ends_without_an_answer_installs_nothing(source, capsys, monkeypatch):
+    """`opalabot plugin install X < NUL`: Windows calls the null device a terminal."""
+    stdin = io.StringIO()
+    stdin.isatty = lambda: True
+    monkeypatch.setattr(sys, "stdin", stdin)
+    assert cli_plugins.main(["install", source(events={"Stop": _hook("0")})]) == 1
+    assert "Not installed" in capsys.readouterr().err and plugins.installed() == ([], {})
+
+
 def test_the_shell_command_shows_what_runs_and_needs_consent(source, capsys, monkeypatch):
     folder = source(events={"Stop": _hook("0")}, servers={"w": {"command": "win-mcp", "args": ["--x"]}})
-    monkeypatch.setattr(sys, "stdin", open(os.devnull))
+    monkeypatch.setattr(sys, "stdin", io.StringIO())  # not os.devnull: a terminal to Windows
     assert cli_plugins.main(["install", folder]) == 1
     shown = capsys.readouterr().out
     assert "win-mcp --x" in shown and "on Stop runs" in shown and plugins.installed() == ([], {})

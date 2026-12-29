@@ -120,10 +120,17 @@ def main(argv: list[str]) -> int:
             if not args.yes:
                 print(f"{plugin.name} {plugin.version}  {plugin.description}".rstrip())
                 print("\n".join(f"  {line}" for line in plugins.describe(plugin)))
+                unconfirmed = "Not installed: run it in a terminal to confirm, or pass --yes."
                 if not sys.stdin.isatty():
-                    print("Not installed: run it in a terminal to confirm, or pass --yes.", file=sys.stderr)
+                    print(unconfirmed, file=sys.stderr)
                     return 1
-                if input("Install it? These commands will run on this machine, with your account. [y/N] ").strip().lower() not in ("y", "yes"):
+                try:
+                    answer = input("Install it? These commands will run on this machine, with your account. [y/N] ")
+                except EOFError:
+                    # Nobody to ask after all: Windows calls the null device a terminal.
+                    print(f"\n{unconfirmed}", file=sys.stderr)
+                    return 1
+                if answer.strip().lower() not in ("y", "yes"):
                     print("Not installed.")
                     return 1
             plugins.install(plugin.dir)
