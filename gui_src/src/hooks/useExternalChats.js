@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { EXTERNAL_CHATS_EVENT, readAnswer } from '../utils/externalChats.js';
+import { AGENT_LABELS, EXTERNAL_CHATS_EVENT, readAnswer } from '../utils/externalChats.js';
 
 /**
  * The external agents of the chat for the open project: whether they are on,
@@ -37,7 +37,11 @@ export default function useExternalChats({ projectName, onChats, onError }) {
       callbacks.current.onChats(data.chats);
       data.problems.forEach(problem => callbacks.current.onError(`${problem.label}: ${problem.error}`));
     } catch (err) {
-      if (projectRef.current === projectName) callbacks.current.onError(err.message);
+      if (projectRef.current !== projectName) return;
+      // No agent could even be asked: the "+" menu says so, not only the log.
+      setAgents([]);
+      setProblems([{ id: 'all', label: Object.values(AGENT_LABELS).join(', '), error: err.message }]);
+      callbacks.current.onError(err.message);
     }
   }, [enabled, projectName]);
 
