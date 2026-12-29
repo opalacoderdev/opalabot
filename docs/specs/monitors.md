@@ -18,7 +18,7 @@ nor with a click on a GNOME notification** — see *Open items*.
 | A monitor's turn needs a question or an approval | It does not ask outside its chat: the turn is unattended, every question tool refuses with a diagnostic, and the agent puts what it needs in its reply in the chat (new or origin, as configured), where the user answers. Nothing is approved for the user. *Superseded:* the first version stored the question, notified and waited; in use a vague instruction produced six question dialogs in a row outside the chat. |
 | Two turns in the same chat from different processes | Refused: every orchestrator turn holds a per-chat lease. |
 | Evaluation | Deterministic first (HTTP/`json_path`, command, file, timer); a model only for an `llm` check, with a 5-minute minimum interval. |
-| Notifications | Native: Freedesktop D-Bus (GNOME, KDE…), WinRT toasts on Windows, `osascript` on macOS. A click opens the chat. |
+| Notifications | Native: Freedesktop D-Bus (GNOME, KDE…), WinRT toasts on Windows, `osascript` on macOS. A click opens the chat in the window, or in a new terminal when the install has no window. |
 | Delivery | All delivered through the daemon's outbox, because the daemon is the process that receives the click. |
 | A watch that fails | Five consecutive errors stop it with a critical notification; it does not retry forever. |
 | A wait that times out | The waiting chat is woken with the reason, so the orchestrator decides (wait again or ask the user). |

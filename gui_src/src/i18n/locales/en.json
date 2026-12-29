@@ -1229,6 +1229,10 @@
       "ask": {
         "label": "Ask you",
         "description": "Open a question dialog with choices when a request is ambiguous."
+      },
+      "tasks": {
+        "label": "Task list",
+        "description": "Show the steps of longer work and their progress. Only in the terminal and in editors connected over ACP, not in this window."
       }
     },
     "defaults": "Defaults"

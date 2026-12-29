@@ -9,6 +9,7 @@ line under ``concise``. A new model starts with the default selection (web,
 commands, latex, ask); catalogs written with the legacy profiles are migrated
 to the features that keep their tools (tests/test_models_store.py).
 """
+import contextlib
 import asyncio
 import json
 import os
@@ -125,10 +126,24 @@ def test_no_tool_belongs_to_two_groups():
             seen[name] = feature.id
 
 
+@contextlib.contextmanager
+def _in_the_terminal():
+    """`tasks` is only offered where the list is drawn (prompt_surface.draws_task_list)."""
+    from opalabot import agent_stdin
+
+    agent_stdin.set_reply_surface(agent_stdin.REPLY_SURFACE_TERMINAL)
+    try:
+        yield
+    finally:
+        agent_stdin.set_reply_surface(None)
+
+
 def test_every_grouped_tool_exists_and_every_tool_has_a_group(tmp_path, monkeypatch):
     """A renamed tool must be renamed in PROMPT_FEATURES too, and a new main-agent
     tool must be given a group (or a reason in _UNGROUPED)."""
     whole = _whole_toolset(tmp_path, monkeypatch, "auto") | _whole_toolset(tmp_path, monkeypatch, "plan")
+    with _in_the_terminal():
+        whole |= _whole_toolset(tmp_path, monkeypatch, "auto")
     grouped = {name for feature in PROMPT_FEATURES for name in feature.tools}
     assert grouped - whole == set()
     assert whole - grouped - _UNGROUPED == set()
@@ -411,7 +426,14 @@ def test_each_group_estimate_covers_what_it_adds(tmp_path, monkeypatch, profile)
     assert contract <= TOOL_CONTRACT_TOKENS[profile]
 
     for feature in PROMPT_FEATURES:
-        added = _added_tokens(tmp_path, monkeypatch, profile, feature.id, base, contract)
+        if feature.id == "tasks":
+            with _in_the_terminal():
+                _model(monkeypatch, profile, [])
+                terminal_base = _request_tokens(build_chat_orchestrator(_project(tmp_path), None))
+                added = _added_tokens(tmp_path, monkeypatch, profile, "tasks", terminal_base, contract)
+            assert added > 0
+        else:
+            added = _added_tokens(tmp_path, monkeypatch, profile, feature.id, base, contract)
         estimate = feature.estimated_tokens(profile)
         assert added <= estimate, f"{profile}/{feature.id}: adds ~{added:.0f}, estimated {estimate}"
         assert estimate <= max(added, 0) * 1.5 + 300, (

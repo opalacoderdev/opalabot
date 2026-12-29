@@ -54,20 +54,26 @@ def _value(field: str, raw: str):
     return cli_catalog._coerce(field, raw, cli_catalog._MODEL_FIELDS[field])
 
 
-def apply_model_settings(state: REPLState, entry: dict, values: dict) -> dict | None:
-    """Store *values* in *entry*; the updated entry, or None when the catalog refused (reported)."""
+def store_model_settings(entry: dict, values: dict) -> dict:
+    """Store *values* in the catalog's *entry* and return it updated; ValueError when refused."""
     from .models_store import add_or_update_model, get_model
 
     payload = {k: v for k, v in entry.items() if k not in cli_catalog._CONNECTION_OWNED}
     payload.update(values)
     payload["previous_id"] = entry["id"]
+    add_or_update_model(payload)
+    return get_model(entry["id"]) or payload
+
+
+def apply_model_settings(state: REPLState, entry: dict, values: dict) -> dict | None:
+    """Store *values* in *entry*; the updated entry, or None when the catalog refused (reported)."""
     try:
-        add_or_update_model(payload)
+        updated = store_model_settings(entry, values)
     except ValueError as exc:
         T.error(str(exc))
         return None
     state.invalidate_memgpt()
-    return get_model(entry["id"]) or payload
+    return updated
 
 
 def _report(entry: dict, setting: str, value: str) -> None:

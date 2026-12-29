@@ -678,6 +678,49 @@ def ensure_daemon_running(store=None, *, wait: float = 0.0) -> dict:
 GUI_ALIVE_SECONDS = 20.0
 
 
+def has_window_build() -> bool:
+    """Whether this install carries the desktop window (a command-line one does not)."""
+    from opalabot.cli import gui_bundle_path
+
+    return os.path.exists(gui_bundle_path())
+
+
+def _open_in_terminal(project: str, chat_id: str, view: str) -> None:
+    from .terminal import open_terminal
+
+    command, folder = opalabot_command(), ""
+    if view == "monitors":
+        command += ["monitors", "list", "--wait"]
+    else:
+        command.append("--cli")
+        if project:
+            from opalabot.project import ProjectStore
+
+            # Checked here: in the new window the error would close with it.
+            loaded = ProjectStore().load(project, chat_id=chat_id or None)
+            if loaded is None:
+                raise ValueError(f"The project '{project}' no longer exists.")
+            folder = loaded.project_path
+            # One argument each: a name may start with a dash.
+            command.append(f"--project={project}")
+            if chat_id:
+                command.append(f"--chat={chat_id}")
+    open_terminal(command, folder)
+
+
+def report_open_failure(notifier, exc: Exception) -> None:
+    """Say why nothing opened: the user clicked something, and has no terminal to read."""
+    from opalabot.i18n import _
+
+    from .notify import NotifyError
+
+    print(f"[monitors] could not open the chat: {exc}", file=sys.stderr, flush=True)
+    try:
+        notifier.send(_("monitor_open_failed"), str(exc))
+    except NotifyError as error:
+        print(f"[monitors] notification not shown: {error}", file=sys.stderr, flush=True)
+
+
 def open_chat(store, project: str, chat_id: str, project_path: str = "", view: str = "") -> dict:
     """Show a chat: in the running window, or by starting one.
 
@@ -685,9 +728,16 @@ def open_chat(store, project: str, chat_id: str, project_path: str = "", view: s
     that is still starting picks it up as soon as it is ready. With no project
     it only raises the window; *view* names something to open besides the chat
     (``"monitors"``: the Monitors panel).
+
+    An install without the window opens the terminal front-end in a new terminal
+    instead; raises when the chat is gone or no terminal can be opened.
     """
+    running = store.live_hosts("gui", GUI_ALIVE_SECONDS)
+    if not running and not has_window_build():
+        _open_in_terminal(project, chat_id, view)
+        return {"launched": True}
     store.add_open_request(project, project_path, chat_id, view)
-    if store.live_hosts("gui", GUI_ALIVE_SECONDS):
+    if running:
         return {"launched": False}
     if project:
         try:

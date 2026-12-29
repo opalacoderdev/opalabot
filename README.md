@@ -384,6 +384,12 @@ opalabot -p '/models add name=gemma4:26b connection=ollama-gil num_ctx=65000'
 > [!TIP]
 > `/set-main-model` only stores an id. Without a catalog entry behind it there is no API base, no key and no capabilities. An unrecognised field is refused rather than guessed at, so a typo cannot become an invisible setting. To forward a parameter to the provider, write it as `extra.<name>`, for example `extra.keep_alive=30m`.
 
+**In an editor that speaks ACP** (the Agent Client Protocol): configure the command
+`opalabot` with the argument `acp`. What it offers is in [docs/specs/acp.md](docs/specs/acp.md).
+
+**Plugins** in Claude Code's layout: `opalabot plugin install <folder>`, or `/plugins` in the
+terminal.
+
 ---
 
 ## 🗑️ Uninstall

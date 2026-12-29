@@ -20,7 +20,7 @@ import sys
 
 from . import __version__
 from .config import DEFAULT_MAX_RETRIES, DEFAULT_MODE, DEFAULT_DB_PATH, DEFAULT_LANG
-from .project import ProjectStore, ProjectData
+from .project import ChatNotFoundError, ProjectStore, ProjectData
 from . import cli_attachments
 from . import terminal as T
 from . import turn_hooks
@@ -299,7 +299,11 @@ async def resolve_project(store: ProjectStore, args, *, pick: bool = False) -> P
         if not store.exists(args.project):
             T.error(f"Project '{args.project}' not found.")
             raise T.AppExit()
-        project = store.load(args.project)
+        try:
+            project = store.load(args.project, chat_id=getattr(args, "chat", None) or None)
+        except ChatNotFoundError as exc:
+            T.error(str(exc))
+            raise T.AppExit()
         _apply_mode_override(project, store, args)
         return project
 
@@ -1501,6 +1505,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--gui", action="store_true", help="Start agent server with React Web GUI (Default)")
     parser.add_argument("--cli", action="store_true", help="Start in interactive CLI REPL mode")
     parser.add_argument("--project", metavar="NAME", help="Work on this project instead of the one in the current directory")
+    parser.add_argument("--chat", metavar="ID", help="With --project, in the terminal: open this chat instead of the latest one")
     parser.add_argument("--here", action="store_true", help="Skip the project list: open the current directory's project, or create one there")
     parser.add_argument(
         "-p", "--prompt", metavar="TEXT",
@@ -1568,6 +1573,14 @@ def main() -> None:
         from .external_mcp import main as mcp_main
 
         sys.exit(mcp_main(mcp_args))
+    from .protocol_stdio import acp_argv
+
+    acp_args = acp_argv(sys.argv[1:])
+    if acp_args is not None:
+        # stdout is a protocol channel here too (the Agent Client Protocol).
+        from .acp_agent import main as acp_main
+
+        sys.exit(acp_main(acp_args))
     hook_args = [arg for arg in sys.argv[1:] if arg != "--gui"]
     if hook_args[:1] == ["agent-hook"]:
         # Run by an external agent's hooks; prints nothing on stdout.
@@ -1595,6 +1608,10 @@ def main() -> None:
 
     parser = build_parser()
     args = parser.parse_args()
+    if args.chat and not args.project:
+        parser.error("--chat needs --project")
+    if args.chat and not (args.cli or args.prompt):
+        parser.error("--chat opens a chat in the terminal: add --cli")
 
     # Installed before anything else runs: a crash in the embedded browser kills
     # this process without raising a Python exception, and this is what leaves a

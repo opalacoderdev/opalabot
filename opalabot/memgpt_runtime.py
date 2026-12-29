@@ -1991,7 +1991,7 @@ def build_chat_orchestrator(project, store=None) -> MemGPTAgentBlock:
     enable_achievements = model_params.get("enable_achievements", True)
     
     from .agent_stdin import wrap_tool
-    from .tools import create_plan, ask_question, get_code_navigation_tools, get_diagnostic_tools, get_ide_control_tools
+    from .tools import create_plan, ask_question, update_task_list, get_code_navigation_tools, get_diagnostic_tools, get_ide_control_tools
 
     # Read/answer tools the main agent holds in every mode. The memory tools
     # write, but only to core memory -- never to the user's files. Neither do
@@ -1999,6 +1999,7 @@ def build_chat_orchestrator(project, store=None) -> MemGPTAgentBlock:
     # only reads a skill's instructions, so planning can use it too.
     orchestrator_tools = [
         wrap_tool(ask_question),
+        wrap_tool(update_task_list),
         wrap_tool(read_core_memory),
         wrap_tool(read_file),
         wrap_tool(read_content_pos),

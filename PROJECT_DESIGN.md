@@ -26,7 +26,7 @@ graph TD
 
 The Android app (§2.21) is not a third front-end of that engine: it has no connection to a desktop, and continues a project's conversations through the cloud mirror with an agent loop of its own.
 
-There are two front-ends and **one** agent turn engine. The desktop window reaches
+There are two front-ends and **one** agent turn engine. (An ACP editor can be a third, §2.20.13.) The desktop window reaches
 `agent_stdin.handle_run` over HTTP; the command-line interface calls it in process and
 renders the same event stream to a terminal (§2.20).
 
@@ -946,6 +946,7 @@ the menu. `opalabot -p` never opens it (a script has nobody to answer); its
   consents, and an existing default model is replaced only with `--default`. With `--json`,
   stdout carries events only (anything a library prints goes to stderr), and SIGTERM unwinds
   like Ctrl+C, so an interrupted Ollama install leaves no staging folder.
+- **`opalabot setup status` and `opalabot setup features --model ID --add NAMES`** tell a script what is set up, and add feature groups to a model keeping the ones it has. Both take `--json`.
 - **Local Ollama — the user picks the model** (decided 2026-12-25). A second menu lists
   `local_models.json` (read by `local_models.py`): LFM2.5 Thinking 1.2B, Granite 4.0 1B,
   Qwen3.5 2B and Gemma 4 E2B, all with native tool calling per Ollama's `/api/show`. Each
@@ -1230,7 +1231,19 @@ is up in under 2.5 s, and by the time a question was typed the stack had loaded.
 - **An unknown topic is an error** that names the known ones, never the nearest match.
 - **It is checked against the program** (`tests/test_cli_guide.py`): every slash command, parameter and feature group it names must exist, and both languages have the same topics in the same order. A change to a command changes the guide in the same commit.
 
-These improvements (2.20.3, 2.20.9 to 2.20.12, 2.28) were written in the `opalabotcli` repository and brought here on 28/12/2026. What it also has and was not brought: the agent over ACP, its own OAuth client document (OpalaBot has one), and opening a terminal when a monitor's notification is clicked (here it opens the window).
+These improvements (2.20.3, 2.20.9 to 2.20.13, 2.28) were written in the `opalabotcli` repository and brought here on 28 and 29/12/2026. What only served the separate window that was given up stayed there: the versioned contract with it, the file naming the Ollama server started for it, and `opalabotcli import`; so did its own OAuth client document (OpalaBot has one).
+
+#### 2.20.13 The Agent in an ACP Editor (`opalabot/acp_agent.py`, `acp_options.py`, `acp_stdio.py`, `opalabot/text_files.py`)
+
+`opalabot acp` serves the same turn engine over the Agent Client Protocol v1; [docs/specs/acp.md](./docs/specs/acp.md) has the behaviour. What it added to the engine serves every front-end:
+
+- **Tool events carry a `call_id`**, also attached to an input request made during the call (`agent_stdin.CURRENT_TOOL_CALL_ID`). An input transport may raise `agent_stdin.InputUnavailable`, which reaches the asking tool at once instead of leaving it waiting for its timeout.
+- **A fourth reply surface, `client`.** An unset surface means the desktop window, so an ACP turn sets its own: no window tools, no terminal commands in the prompt (`prompt_surface.has_window`).
+- **Text files through an editor** (`text_files.py`): a front-end installs a `TextFileClient` for a turn, and the text file tools read and write through it. An editor's failure is the tool's error, never a silent read of the older file on disk. Neither the window nor the terminal installs one, so their tools use the disk as before.
+- **Session MCP servers** are connectors in memory (`connectors.store.use_session_connectors`), seen only by their session's turns and by every model, since the client asked for them.
+- **Task list**: the feature `tasks` (off by default, since it costs prompt space on every request) grants `update_task_list`. The engine emits a `task_list` event, which the terminal draws and ACP sends as `plan`. The window has no view of it, so the tool is withheld there and in monitors' turns (`prompt_surface.draws_task_list`). It is unrelated to `create_plan`.
+- **One implementation of what ACP and the commands share**: `cli_commands.main_agent_model`, `catalog_entry`, `chat_effort_levels`, `cli_model_settings.store_model_settings`, and `chat_ops.delete_chat`, which holds the chat's turn lease while it deletes.
+- **Tests**: `tests/test_acp_agent.py`, `tests/test_task_list.py`.
 
 #### 2.20.1 Distribution
 
@@ -1332,6 +1345,7 @@ A monitor is a stored, deterministic watcher: *what* to check (`timer`, `http`, 
 - **One turn per chat across processes** (`agent_stdin.handle_run` → `_take_turn_lease`): every orchestrator turn holds a lease on its (project, chat) in `monitors.db`; another live process's lease refuses the turn with a diagnostic, and a dead process's lease is taken over. The daemon does not dispatch a wake-up to a leased chat.
 - **Notifications** (`notify.py`), delivered only by the daemon, which is the process that can receive the click. Linux: `org.freedesktop.Notifications.Notify` through `gdbus` with a *default* and an *Open chat* action, plus a long-lived `gdbus monitor` for `ActionInvoked` (`notify-send` without click where `gdbus` is absent). Arguments are typed GVariant text (`uint32 0` for `replaces_id`, `@as []`, `<byte …>`, `int32 -1`) — a bare `-1` timeout is read by `gdbus` as an option, and where an AppArmor profile denies `Introspect` on `/org/freedesktop/Notifications`, `gdbus` parses an untyped `"0"` as `int32` instead of `uint32` and the server rejects `(sisssasa{sv}i)`. Windows: a WinRT toast from Windows PowerShell 5.1 under the `com.opalacoder.OpalaBot` AppUserModelID registered in `HKCU`, protocol-activated with `opalabot-monitor:open?project=…&chat=…`, a per-user scheme that runs `opalabot monitors open <uri>`; the XML travels base64-encoded. macOS: `osascript`, no click. A click queues an `open_requests` row; the window's poll consumes it, raises the window and switches project and chat, and with no window alive the app is started on that project.
 - **The window's server never waits on the service manager** (`api.handle`, `agent_tools.register`, `pause_monitor`): `daemon_status`, `set_autostart`, `ensure_daemon_running` and the test notification run `systemctl`/`gdbus` and go through `asyncio.to_thread`; the panel asks for the status every 5 s, and each request used to run `systemctl` three times on the event loop. `SystemdUserAutostart.available` is probed once per 5 minutes.
+- **A click opens the window; an install without one opens a terminal** (`service.open_chat`, `monitors/terminal.py`). Where the built front-end is missing (`service.has_window_build`), starting the app could only fail unseen, so a new terminal (WSL, Windows, macOS, Linux) runs `opalabot --cli --project=... --chat=...`. A failure to open is notified (`report_open_failure`).
 - **Interfaces.** The window: the Monitors panel (activity bar, with the unseen-events count) shows *Recent events* and lists every project's monitors with type, trigger, last check/value/error and Pause/Resume, Test (a dry run that changes nothing), Cancel/Remove, per-monitor history, the daemon, login-service and tray-icon status, a test notification and a creation form; the tray icon. The terminal: `opalabot monitors list|info|add|pause|resume|cancel|delete|test|daemon|service|tray|notify-test`, and `/monitors` in the REPL.
 
 ### 2.25 MCP Connectors (`opalabot/connectors/`, `agenticblocks/tools/mcp_client.py`)

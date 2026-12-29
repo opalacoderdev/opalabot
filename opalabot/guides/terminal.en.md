@@ -764,6 +764,7 @@ What the agent can do is chosen per model, in groups. `/features` shows them, an
 | `connector_setup` | Set up connectors for you |
 | `catalog` | Register providers and models for you |
 | `ask` | Ask you a question with options to pick |
+| `tasks` | Keep a visible task list during long work |
 
 Some of them have a topic of their own:
 

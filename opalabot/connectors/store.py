@@ -246,8 +246,79 @@ def _write_all(connectors: Iterable[Connector]) -> None:
     write_text_atomic(path, json.dumps(document, indent=2, ensure_ascii=False), mode=0o600)
 
 
-#: The servers of the installed plugins (`plugin_servers.sync`): in memory only,
-#: never written to the registry.
+# ─── Session connectors ──────────────────────────────────────────────────────
+#
+# A front-end may hand MCP servers to one session (ACP ``session/new``
+# ``mcpServers``). They are connectors like the stored
+# ones for the turns of that session, and nothing else: they live in memory, are
+# never written to the registry, and exist only while their session is the one
+# running (`use_session_connectors`). A process runs one turn at a time
+# (`acp_agent`), so one active set at a time is enough.
+
+_SESSION_CONNECTORS: dict[str, Connector] = {}
+
+#: Being connected for a session that is opening. Several sessions may open at
+#: once, and during another one's turn: they are found by id, to be connected,
+#: and never listed, so the running turn keeps its own set.
+_OPENING_CONNECTORS: dict[str, Connector] = {}
+
+
+def _refuse_registered(connectors: list[Connector]) -> None:
+    stored = {connector.id for connector in _read_all()}
+    for connector in connectors:
+        if connector.id in stored:
+            raise ConnectorError(f"The session's MCP server id '{connector.id}' is already a connector here.")
+
+
+class open_session_connectors:
+    """Let `get_connector` find *connectors* while they are connected for a new session."""
+
+    def __init__(self, connectors: Iterable[Connector]):
+        self._connectors = list(connectors)
+
+    def __enter__(self) -> "open_session_connectors":
+        with _LOCK:
+            _refuse_registered(self._connectors)
+            _OPENING_CONNECTORS.update({connector.id: connector for connector in self._connectors})
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        with _LOCK:
+            for connector in self._connectors:
+                _OPENING_CONNECTORS.pop(connector.id, None)
+
+
+def opening_connector_ids() -> set[str]:
+    with _LOCK:
+        return set(_OPENING_CONNECTORS)
+
+
+class use_session_connectors:
+    """Make *connectors* visible to `list_connectors` and `get_connector` for a block.
+
+    An id already in the registry is refused: a session must not shadow the
+    user's own connector.
+    """
+
+    def __init__(self, connectors: Iterable[Connector]):
+        self._connectors = list(connectors)
+        self._previous: dict[str, Connector] = {}
+
+    def __enter__(self) -> "use_session_connectors":
+        with _LOCK:
+            _refuse_registered(self._connectors)
+            self._previous = dict(_SESSION_CONNECTORS)
+            _SESSION_CONNECTORS.clear()
+            _SESSION_CONNECTORS.update({connector.id: connector for connector in self._connectors})
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        with _LOCK:
+            _SESSION_CONNECTORS.clear()
+            _SESSION_CONNECTORS.update(self._previous)
+
+
+#: The servers of the installed plugins (`plugin_servers.sync`), also in memory only.
 _PLUGIN_CONNECTORS: dict[str, Connector] = {}
 
 
@@ -271,19 +342,27 @@ def _refuse_plugin_connector(connector_id: str) -> None:
 
 
 def is_registered(connector_id: str) -> bool:
-    """Whether the user registered it, rather than a plugin bringing it."""
-    return connector_id not in _PLUGIN_CONNECTORS
+    """Whether the user registered it, rather than the session or a plugin bringing it."""
+    return connector_id not in _SESSION_CONNECTORS and connector_id not in _PLUGIN_CONNECTORS
+
+
+def is_session_connector(connector_id: str) -> bool:
+    return connector_id in _SESSION_CONNECTORS
 
 
 def list_connectors() -> list[Connector]:
     with _LOCK:
-        return _read_all() + list(_PLUGIN_CONNECTORS.values())
+        return _read_all() + list(_PLUGIN_CONNECTORS.values()) + list(_SESSION_CONNECTORS.values())
 
 
 def get_connector(connector_id: str) -> Connector:
     for connector in list_connectors():
         if connector.id == connector_id:
             return connector
+    with _LOCK:
+        opening = _OPENING_CONNECTORS.get(connector_id)
+    if opening is not None:
+        return opening
     raise ConnectorError(f"No connector with id '{connector_id}'.")
 
 
@@ -436,7 +515,8 @@ def delete_connector(connector_id: str) -> None:
 def save_catalog(connector_id: str, tools: list[dict], instructions: str = "") -> Connector:
     """Record the server's tools and instructions (in memory unless it is registered)."""
     with _LOCK:
-        in_memory = _PLUGIN_CONNECTORS.get(connector_id)
+        in_memory = (_SESSION_CONNECTORS.get(connector_id) or _PLUGIN_CONNECTORS.get(connector_id)
+                     or _OPENING_CONNECTORS.get(connector_id))
         if in_memory is not None:
             in_memory.tools = list(tools)
             in_memory.instructions = instructions

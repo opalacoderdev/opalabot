@@ -1547,7 +1547,7 @@ provider unauthenticated and every per-model setting reads as unset.
 `prompt_profile` (alias `profile`: `detailed` or `concise`), `prompt_features`
 (alias `features`: the features, comma-separated — `web`, `memory`, `read`, `write`,
 `commands`, `latex`, `documents`, `images`, `skills`, `agents`, `ide`, `monitors`,
-`connectors`, `catalog`, `ask` — or `none`), `orchestrator_policy` (alias
+`connectors`, `catalog`, `ask`, `tasks` — or `none`), `orchestrator_policy` (alias
 `policy`: `direct` or `delegate`), `temperature`, `max_tokens`, `seed`, `top_p`, `top_k`,
 `min_p`, `frequency_penalty`, `presence_penalty`, `repetition_penalty`,
 `reasoning_effort`, `supports_image_generation`, `image_route`,

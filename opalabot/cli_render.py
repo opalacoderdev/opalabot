@@ -174,7 +174,7 @@ class TerminalEventRenderer:
             self.handle(payload)
         except Exception:
             # A rendering fault must never take the agent turn down with it.
-            if os.environ.get("OPALABOT_CLI_RENDER_DEBUG") == "1":
+            if os.environ.get("OPALABOT_RENDER_DEBUG") == "1":
                 import traceback
 
                 traceback.print_exc(file=sys.stderr)
@@ -358,6 +358,16 @@ class TerminalEventRenderer:
         tool = str(data.get("tool") or "?")
         summary = _compact_tool_argument_summary(data.get("arguments", {}))
         T.console.print(f"[bold cyan]⏺[/bold cyan] [cyan]{tool}[/cyan][dim]({summary})[/dim]")
+
+    def _on_task_list(self, data: dict) -> None:
+        """The agent's steps, shown whole each time it updates them."""
+        from rich.markup import escape
+
+        self._close_visible_run()
+        looks = {"completed": ("[green]✔[/green]", "dim"), "in_progress": ("[yellow]▸[/yellow]", "bold")}
+        for task in data.get("tasks") or []:
+            mark, style = looks.get(task["status"], ("[dim]○[/dim]", "default"))
+            T.console.print(f"  {mark} [{style}]{escape(task['content'])}[/{style}]")
 
     def _on_tool_result(self, data: dict) -> None:
         self.activity = ("waiting", "")

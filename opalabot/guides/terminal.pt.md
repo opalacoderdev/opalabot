@@ -786,6 +786,7 @@ O que o agente pode fazer é escolhido por modelo, em grupos. `/features` mostra
 | `connector_setup` | Configurar conectores para você |
 | `catalog` | Cadastrar provedores e modelos para você |
 | `ask` | Fazer a você uma pergunta com opções para escolher |
+| `tasks` | Manter uma lista de tarefas visível em trabalhos longos |
 
 Algumas têm um tópico próprio:
 

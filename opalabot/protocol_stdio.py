@@ -38,6 +38,14 @@ def mcp_argv(argv: list[str]) -> list[str] | None:
     return None
 
 
+def acp_argv(argv: list[str]) -> list[str] | None:
+    """The arguments of ``opalabot acp ...``, or None for any other command."""
+    rest = [arg for arg in argv if arg != "--gui"]
+    if rest and rest[0] == "acp":
+        return rest[1:]
+    return None
+
+
 def agent_hook_argv(argv: list[str]) -> list[str] | None:
     """The arguments of ``opalabot agent-hook ...``, or None for any other command.
 
@@ -122,7 +130,7 @@ def require_protocol_stdio(command: str) -> None:
     if missing:
         print(
             f"{command}: no {' and no '.join(missing)} to speak the protocol on. Start this command "
-            "from an MCP client, which connects its standard input and output to pipes.",
+            "from the client program, which connects its standard input and output to pipes.",
             file=sys.stderr,
         )
         sys.exit(1)

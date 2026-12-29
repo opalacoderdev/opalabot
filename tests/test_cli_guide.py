@@ -120,7 +120,7 @@ def test_the_json_examples_are_valid_and_the_hook_is_accepted(lang, tmp_path, mo
     [hook] = [e for e in examples if "hooks" in e]
     (tmp_path / "hooks.json").write_text(json.dumps(hook), encoding="utf-8")
     loaded = hooks.load_hooks()
-    assert "PreCompact" in str(loaded)
+    assert set(loaded) == {"Stop"}
 
 
 @pytest.mark.parametrize("lang", ["en", "pt"])

@@ -158,8 +158,14 @@ def resume_all(store: st.MonitorStore) -> int:
 
 
 def open_window(store: st.MonitorStore, view: str = "") -> dict:
-    """Raise the window (starting the app when none runs), optionally on a view."""
-    return service.open_chat(store, "", "", "", view=view)
+    """Raise the window (starting the app when none runs), optionally on a view; a failure is notified."""
+    from .notify import default_notifier
+
+    try:
+        return service.open_chat(store, "", "", "", view=view)
+    except Exception as exc:  # noqa: BLE001 - started by a click
+        service.report_open_failure(default_notifier(), exc)
+        return {"launched": False, "error": str(exc)}
 
 
 def tooltip(info: dict) -> str:

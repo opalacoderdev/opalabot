@@ -42,6 +42,7 @@ def _ensure_utf8_stream(stream, fallback_name="devnull"):
 # handles, and the command stops with a diagnostic if there are none
 # (opalabot/protocol_stdio.py).
 from opalabot.protocol_stdio import (
+    acp_argv as _acp_argv,
     agent_hook_argv as _agent_hook_argv,
     ensure_protocol_stdio as _ensure_protocol_stdio,
     mcp_argv as _mcp_argv,
@@ -49,6 +50,8 @@ from opalabot.protocol_stdio import (
 )
 if _mcp_argv(sys.argv[1:]) is not None:
     _require_protocol_stdio("opalabot mcp")
+elif _acp_argv(sys.argv[1:]) is not None:
+    _require_protocol_stdio("opalabot acp")
 elif _agent_hook_argv(sys.argv[1:]) is not None:
     # An agent's hook writes its JSON to stdin and may read stdout; without
     # them the command reports the missing input itself (opalabot/agent_hook.py).

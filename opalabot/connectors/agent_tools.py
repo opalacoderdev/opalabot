@@ -93,9 +93,9 @@ def _enabled_connectors(registered: bool = True) -> list[store.Connector]:
 def build_connector_tools(*, registered: bool = True) -> list[Any]:
     """The tools of every enabled connector, as agent Blocks.
 
-    Without *registered*, only the servers of the installed plugins: what a model
-    without the ``connectors`` feature holds, since installing the plugin is what
-    asked for them.
+    Without *registered*, only the servers the front-end handed to this session
+    and those of the installed plugins: what a model without the ``connectors``
+    feature holds, since someone asked for each of them here explicitly.
     """
     tools: list[Any] = []
     for connector in _enabled_connectors(registered):
@@ -171,6 +171,7 @@ def connectors_prompt_block(*, registered: bool = True) -> str:
         return ""
     lines = "\n".join(
         f"- **{c.name}**: tools named `{tool_prefix(c.id)}<tool>`"
+        + (" (provided by the program this chat is open in)" if store.is_session_connector(c.id) else "")
         + (f" (from the plugin {c.plugin})" if c.plugin else "")
         for c in connectors
     )

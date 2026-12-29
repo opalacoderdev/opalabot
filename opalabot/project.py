@@ -971,6 +971,12 @@ class ProjectStore:
             ).fetchone()
             return row is not None
 
+    def project_of_chat(self, chat_id: str) -> str | None:
+        """The project that holds *chat_id*; chat ids are unique across projects."""
+        with _transaction(self.db_path) as conn:
+            row = conn.execute("SELECT project FROM project_chats WHERE id = ?", (chat_id,)).fetchone()
+        return row["project"] if row else None
+
     def find_by_path(self, path: str) -> str | None:
         with _transaction(self.db_path) as conn:
             row = conn.execute(

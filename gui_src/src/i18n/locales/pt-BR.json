@@ -1229,6 +1229,10 @@
       "ask": {
         "label": "Perguntar a você",
         "description": "Abrir um diálogo de pergunta com opções quando um pedido é ambíguo."
+      },
+      "tasks": {
+        "label": "Lista de tarefas",
+        "description": "Mostrar as etapas de trabalhos mais longos e o andamento de cada uma. Só no terminal e em editores conectados por ACP, não nesta janela."
       }
     },
     "defaults": "Padrão"

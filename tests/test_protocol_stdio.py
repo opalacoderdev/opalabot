@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from opalabot.protocol_stdio import agent_hook_argv, ensure_protocol_stdio, mcp_argv, recover_std_stream
+from opalabot.protocol_stdio import acp_argv, agent_hook_argv, ensure_protocol_stdio, mcp_argv, recover_std_stream
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -30,6 +30,7 @@ def test_mcp_argv_recognises_the_command_and_skips_the_snap_flag():
     assert mcp_argv(["mcp"]) == []
     assert mcp_argv(["--gui", "mcp", "--project", "/p"]) == ["--project", "/p"]
     assert mcp_argv(["--gui"]) is None
+    assert acp_argv(["--gui", "acp", "--db", "x"]) == ["--db", "x"] and acp_argv(["mcp"]) is None
     assert mcp_argv(["monitors", "mcp"]) is None
 
 

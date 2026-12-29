@@ -37,6 +37,9 @@ GUI_ONLY_TOOLS = frozenset({
     "get_problems", "read_terminal",
 })
 
+#: Tools whose result only the terminal and an ACP client draw (`task_list` event).
+TASK_LIST_TOOLS = frozenset({"update_task_list"})
+
 #: The first backticked name of an item: `/project [new]`, `get_editor_state`.
 _SUBJECT_RE = re.compile(r"`([A-Za-z_/][\w./-]*)[^`]*`")
 
@@ -54,9 +57,11 @@ def is_terminal_surface() -> bool:
 
 def has_window() -> bool:
     """Whether a desktop window is attached to this run (its tools can work)."""
-    from .agent_stdin import REPLY_SURFACE_BACKGROUND, REPLY_SURFACE_TERMINAL, reply_surface
+    from .agent_stdin import (
+        REPLY_SURFACE_BACKGROUND, REPLY_SURFACE_CLIENT, REPLY_SURFACE_TERMINAL, reply_surface,
+    )
 
-    return reply_surface() not in (REPLY_SURFACE_TERMINAL, REPLY_SURFACE_BACKGROUND)
+    return reply_surface() not in (REPLY_SURFACE_TERMINAL, REPLY_SURFACE_BACKGROUND, REPLY_SURFACE_CLIENT)
 
 
 def cli_only_command_names() -> frozenset[str]:
@@ -126,6 +131,8 @@ def strip_items(text: str, removed: frozenset[str] | set[str]) -> str:
 
 def body_for_surface(body: str) -> str:
     """The orchestrator body with the other front-end's affordances removed."""
+    if not draws_task_list():
+        body = strip_items(body, TASK_LIST_TOOLS)
     if not has_window():
         text = strip_items(body, GUI_ONLY_TOOLS)
         if not is_terminal_surface():
@@ -140,8 +147,16 @@ def body_for_surface(body: str) -> str:
     return strip_items(body, cli_only_command_names())
 
 
+def draws_task_list() -> bool:
+    """Whether this front-end shows the agent's task list: the desktop window has no view of it."""
+    from .agent_stdin import REPLY_SURFACE_CLIENT, REPLY_SURFACE_TERMINAL, reply_surface
+
+    return reply_surface() in (REPLY_SURFACE_TERMINAL, REPLY_SURFACE_CLIENT)
+
+
 def tools_for_surface(tools: list) -> list:
     """The tool list with the tools this front-end cannot serve removed."""
-    if has_window():
-        return list(tools)
-    return [tool for tool in tools if str(getattr(tool, "name", "")) not in GUI_ONLY_TOOLS]
+    removed = frozenset() if has_window() else GUI_ONLY_TOOLS
+    if not draws_task_list():
+        removed |= TASK_LIST_TOOLS
+    return [tool for tool in tools if str(getattr(tool, "name", "")) not in removed]
