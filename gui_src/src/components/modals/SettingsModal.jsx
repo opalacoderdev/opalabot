@@ -127,7 +127,7 @@ export default function SettingsModal({
   const [dictationModels, setDictationModels] = React.useState([]);
   const [dictationBusy, setDictationBusy] = React.useState('');
   const [isRestarting, setIsRestarting] = React.useState(false);
-  const [runtimeInfo, setRuntimeInfo] = React.useState({ platform: '', version: '0.3.1' });
+  const [runtimeInfo, setRuntimeInfo] = React.useState({ platform: '', version: '0.3.2' });
   const [sandbox, setSandbox] = React.useState({
     enabled: false,
     image: 'python:3.12-slim',
