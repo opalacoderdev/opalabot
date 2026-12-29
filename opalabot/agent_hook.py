@@ -109,6 +109,8 @@ def read_call(agent: str, event: str, hook: dict, environ=os.environ) -> HookCal
 
 
 def run(agent: str, event: str, hook: dict, environ=os.environ) -> int:
+    if environ.get("OPALABOT_CHAT"):
+        return 0  # the agent answers in OpalaBot's chat, which takes the turn's checkpoints itself
     call = read_call(agent, event, hook, environ)
     if call.skip:
         return 0

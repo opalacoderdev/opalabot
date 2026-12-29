@@ -2381,6 +2381,66 @@
   "externalApproval": {
     "prompt": "Um agente externo (pelo servidor MCP do OpalaBot) quer executar {{tool}} neste projeto.{{details}}\n\nPermitir? \"Sempre Permitir\" vale para {{tool}} neste projeto até o acesso de agentes externos ser desligado ou o OpalaBot reiniciar."
   },
+  "externalChats": {
+    "title": "Agentes externos no chat",
+    "enable": "Oferecer o Claude Code e o Antigravity CLI como agentes do chat",
+    "hint": "Cada um responde em chats próprios, listados depois dos do OpalaBot, com o seu próprio login e sob os termos de quem o publica. O agente do OpalaBot e os chats dele não mudam. Essas conversas ficam no histórico do Claude Code ou do Antigravity CLI: o OpalaBot não guarda cópia, então elas não aparecem na exportação do projeto, na sincronização em nuvem nem no celular. Desligado por padrão.",
+    "checking": "Procurando os agentes…",
+    "checkAgain": "Verificar de novo",
+    "install": "Instalar",
+    "signIn": "Entrar",
+    "cancelled": "Cancelado.",
+    "status": {
+      "missing": "{{agent}} não está instalado neste computador.",
+      "broken": "{{agent}} foi encontrado, mas não inicia. Execute-o em um terminal para ver o motivo.",
+      "outdated": "{{agent}} {{version}} é antigo demais para o chat. Atualize-o para {{needs}} ou mais novo em um terminal.",
+      "not_installed": "{{agent}} {{version}} foi encontrado. Ainda falta o que o conecta ao chat.",
+      "signed_out": "{{agent}} {{version}} está pronto, mas ninguém entrou. O login é dele; o OpalaBot não o vê.",
+      "ok": "{{agent}} {{version}} está pronto. Escolha-o no + dos chats."
+    },
+    "apiKey": "O Claude Code está usando a chave de API em {{key}}, então as mensagens são cobradas nessa chave e não em um plano. Para usar um plano, remova a chave do seu ambiente e reinicie o OpalaBot.",
+    "installTitle": "Instalar {{agent}}",
+    "claudeInstallQuestion": "O OpalaBot vai baixar:\n\n{{parts}}\n\nO Claude Code é o programa da Anthropic, sem modificação, com o seu próprio login e sob os termos da Anthropic: https://code.claude.com/docs/en/legal-and-compliance\n\nInstalar?",
+    "claudeParts": {
+      "claude": "o Claude Code, da Anthropic (cerca de 330 MB), em {{launcher}}, onde o instalador da própria Anthropic o coloca. Ele se atualiza sozinho.",
+      "node": "o Node.js, de nodejs.org (cerca de 65 MB), em {{folder}}, só para este chat",
+      "adapter": "o adaptador {{adapter}}, do npm (cerca de 90 MB), em {{folder}}"
+    },
+    "antigravityInstallQuestion": "O OpalaBot vai baixar o Antigravity CLI do Google em {{folder}}. É o programa do Google, sem modificação, com o seu próprio login do Google e sob os termos do Google: https://antigravity.google/terms\n\nInstalar?",
+    "jobSteps": {
+      "starting": "Iniciando…",
+      "install_adapter": "Instalando o adaptador…",
+      "download_antigravity": "Baixando o Antigravity CLI…",
+      "install_antigravity": "Instalando o Antigravity CLI…",
+      "download_claude": "Baixando o Claude Code…",
+      "install_claude": "Instalando o Claude Code…",
+      "download_node": "Baixando o Node.js…",
+      "install_node": "Instalando o Node.js…"
+    },
+    "signInHint": "Termine no navegador. Se ele não abriu, use os botões abaixo. Isto fecha sozinho quando o login terminar.",
+    "openLink": "Abrir o link",
+    "copyLink": "Copiar o link",
+    "linkCopied": "Copiado. Cole no seu navegador.",
+    "linkNotCopied": "Não foi possível copiar o link. Selecione-o no terminal e copie.",
+    "linkNotOpened": "Nenhum navegador pôde ser aberto daqui. Copie o link e cole no seu navegador.",
+    "newChatWith": "Novo chat com {{agent}}",
+    "agentUnavailable": "{{agent}} não está disponível…",
+    "untitled": "Chat sem título",
+    "ask": "Pergunte ao {{agent}}...",
+    "tasks": "Tarefas ({{done}} de {{total}} concluídas)",
+    "tasksMore": "e mais {{count}}",
+    "queueStatus": "Aguardando: vai para o {{agent}} quando este turno terminar.",
+    "queuedHint": "O agente recebe esta mensagem quando este turno terminar.",
+    "saveBeforeTurn": "{{agent}} lê os arquivos do disco e não vê texto não salvo. Salvar estes arquivos e enviar a mensagem?\n\n{{files}}",
+    "saveBeforeTurnTitle": "Texto não salvo",
+    "saveAndSend": "Salvar e enviar",
+    "deletePrompt": "Excluir este chat? A conversa também é apagada do histórico do {{agent}}.",
+    "renameFailed": "Não foi possível renomear o chat: {{error}}",
+    "deleteFailed": "Não foi possível excluir o chat: {{error}}",
+    "createFailed": "Não foi possível iniciar o chat: {{error}}",
+    "optionFailed": "A opção não foi alterada: {{error}}",
+    "logError": "Agentes externos: {{error}}"
+  },
   "externalAgents": {
     "snapWarning": "O OpalaBot está rodando como snap. O confinamento do snap esconde as pastas ocultas da sua pasta pessoal (como ~/.local/bin, ~/.claude e ~/.gemini), onde o Claude Code e o Antigravity CLI se instalam, então os agentes externos podem não funcionar: o botão de agentes pode não encontrá-los, e um agente iniciado fora do OpalaBot pode não conseguir se conectar. Para usar agentes externos, instale o OpalaBot pelo pacote .deb ou com o install.sh."
   },

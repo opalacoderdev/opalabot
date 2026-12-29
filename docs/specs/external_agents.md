@@ -27,6 +27,8 @@ interactive sessions (Esc in `agy`, folder trust), the frozen Windows
 executable run by `agy`'s wrapper, macOS -- see *Open items*. The snap is not
 supported (see *Open items*).
 The architecture section is §2.34 of [PROJECT_DESIGN.md](../../PROJECT_DESIGN.md).
+The same agents answering **in OpalaBot's chat** are another feature:
+[external_chats.md](external_chats.md).
 
 ## Goal
 

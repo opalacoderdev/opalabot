@@ -5,6 +5,11 @@ import sys
 import os
 import io
 
+#: The environment this process was started with, before the `.env` files and the
+#: saved API keys of OpalaBot's own models are added to it. The external agents of
+#: the chat get this one (`ide_server._external_agent_env`).
+STARTUP_ENVIRON = dict(os.environ)
+
 # ── Force UTF-8 on all I/O streams (critical for PyInstaller --windowed) ─────
 os.environ["PYTHONUTF8"] = "1"
 

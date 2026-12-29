@@ -93,6 +93,8 @@ import HardwareModal from './components/modals/HardwareModal';
 import MonitorsModal from './components/modals/MonitorsModal';
 import ConnectorsModal from './components/modals/ConnectorsModal';
 import useMonitorBridge from './hooks/useMonitorBridge';
+import useExternalChats from './hooks/useExternalChats.js';
+import { agentLabelOf, isExternalChat, readAnswer, updateChats, withChatTitle, withExternalChats } from './utils/externalChats.js';
 import useWindowCommandChannel from './hooks/useWindowCommandChannel';
 import { answerIdeCommand } from './utils/windowCommandChannel.js';
 import { MODEL_NOTICES_EVENT, reportModelNotices } from './utils/modelNotices.js';
@@ -1005,7 +1007,10 @@ export default function App() {
   // branch) happens before any turn starts: without it a double submit made
   // two branches of one message.
   const editBranchInFlightRef = useRef(false);
-  const [chats, setChats] = useState([]);
+  // The built-in chats and, after them, those of external agents
+  // (utils/externalChats.js): a list read from the store replaces only its own.
+  const [chats, setAllChats] = useState([]);
+  const setChats = useCallback((update) => setAllChats(prev => updateChats(prev, update)), []);
   const [autoRenamingChatIds, setAutoRenamingChatIds] = useState([]);
   const activeProjectNameRef = useRef('');
   activeProjectNameRef.current = activeProject?.name || '';
@@ -1077,6 +1082,53 @@ export default function App() {
         }
       });
   }, [t]);
+
+  // Claude Code and Antigravity CLI in the chat (PROJECT_DESIGN 2.37).
+  const [externalOptions, setExternalOptions] = useState({ chatId: '', options: [] });
+  const [externalTasks, setExternalTasks] = useState({ chatId: '', tasks: [] });
+  const [isCreatingExternalChat, setIsCreatingExternalChat] = useState(false);
+  const externalChats = useExternalChats({
+    projectName: activeProject?.name || '',
+    onChats: useCallback((list) => setAllChats(prev => withExternalChats(prev, list)), []),
+    onError: (message) => addLog('error', t('externalChats.logError', 'External agents: {{error}}', { error: message })),
+  });
+  const handleNewExternalChat = async (agent) => {
+    if (!activeProject || isCreatingExternalChat) return;
+    const projectName = activeProject.name;
+    setIsCreatingExternalChat(true);
+    try {
+      const chat = await readAnswer(await fetch('/api/external-chats/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ project_name: projectName, agent }),
+      }));
+      if (activeProjectNameRef.current !== projectName) return;
+      setChats(prev => [chat, ...prev.filter(entry => entry.id !== chat.id)]);
+      setExternalOptions({ chatId: chat.id, options: chat.options || [] });
+      setActiveChatId(chat.id);
+      setActiveProject(prev => prev ? { ...prev, current_chat_id: chat.id } : null);
+      setChatContextUsage(null);
+      setChatMessages([]);
+      setTerminalLogs([]);
+    } catch (err) {
+      setAlertMessage(t('externalChats.createFailed', 'Could not start the chat: {{error}}', { error: err.message }));
+    } finally {
+      setIsCreatingExternalChat(false);
+    }
+  };
+  const handleExternalOptionChange = async (optionId, value) => {
+    const chatId = activeChatIdRef.current;
+    try {
+      const { options } = await readAnswer(await fetch('/api/external-chats/option', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ project_name: activeProject.name, chat_id: chatId, option_id: optionId, value }),
+      }));
+      setExternalOptions(prev => (prev.chatId === chatId ? { chatId, options } : prev));
+    } catch (err) {
+      setAlertMessage(t('externalChats.optionFailed', 'The option was not changed: {{error}}', { error: err.message }));
+    }
+  };
 
   const handleAutoRenameChat = useCallback((chatId) => {
     const projectName = activeProjectNameRef.current;
@@ -1708,6 +1760,12 @@ export default function App() {
       return;
     }
     setIsLoadingChat(true);
+    const external = isExternalChat(id);
+    if (external) {
+      // Its agent may take seconds to answer: the chat that was on screen must not pass for it.
+      setChatMessages([]);
+      setExternalOptions({ chatId: id, options: [] });
+    }
     // Another chat is another history: the measured window no longer applies.
     setChatContextUsage(null);
     setActiveChatId(id);
@@ -1730,11 +1788,16 @@ export default function App() {
             if (data.history && data.history.length > 0) {
               setChatMessages(attachThoughtActivityToMessages(data.history, data.activity || [], data.thought_windows || []));
             } else {
-              setChatMessages([{ role: 'assistant', content: t('app.greeting', { projectName: greeting }) }]);
+              setChatMessages(external ? [] : [{ role: 'assistant', content: t('app.greeting', { projectName: greeting }) }]);
             }
+            if (external) setExternalOptions({ chatId: id, options: data.options || [] });
             setTerminalLogs(activityToTerminalLogs(data.activity || []));
             seedThinkingPanelFromChat(activeProject.name, id, data.thought_windows || []);
           });
+        } else if (external) {
+          const { error } = await res.json().catch(() => ({}));
+          if (activeChatIdRef.current !== id) return;
+          setChatMessages([{ role: 'assistant', content: `🔴 ${error || `HTTP ${res.status}`}`, timestamp: new Date().toISOString() }]);
         }
       } catch (err) {
         console.error(err);
@@ -4574,7 +4637,8 @@ export default function App() {
         addLog('info', t('app.processingCompleted', 'Processamento concluído.'));
         // Without a checkpoint (git strategy "none") this is the turn's last
         // chance to reconcile what its write tools named.
-        agentFileSyncRef.current?.([...turnWrittenPathsRef.current]);
+        // An external agent's tools have names of its own: every open file is checked.
+        agentFileSyncRef.current?.([...turnWrittenPathsRef.current, ...(isExternalChat(runChatIdRef.current) ? editorOpenFiles : [])]);
         turnWrittenPathsRef.current = new Set();
         break;
       case 'checkpoint_finalized':
@@ -4603,6 +4667,18 @@ export default function App() {
       case 'latex_compiled':
         showAgentCompile(data);
         break;
+      // The next three come only from an external agent (opalabot/acp_client.py).
+      case 'config_options':
+        setExternalOptions(prev => (prev.chatId === data.chat_id ? { chatId: prev.chatId, options: data.options } : prev));
+        break;
+      case 'task_list':
+        setExternalTasks({ chatId: data.chat_id, tasks: data.tasks || [] });
+        break;
+      case 'session_title':
+        setChats(prev => withChatTitle(prev, data.chat_id, data.title));
+        break;
+      case 'available_commands':
+        break; // read by the "/" menu when it opens
       case 'input_request_closed':
         setPlanRequest(prev => prev?.id === data.id ? null : prev);
         setAskRequest(prev => prev?.id === data.id ? null : prev);
@@ -4695,6 +4771,11 @@ export default function App() {
       chat_id: chatId,
     }]);
     setQueuedMessages(prev => [...prev, { clientMessageId, itemId: '', text, attachments, chatId }]);
+    if (isExternalChat(chatId)) {
+      // An external agent takes no message during a turn: it goes as the next one.
+      setMessageDeliveryState(clientMessageId, 'queued');
+      return;
+    }
 
     let result = {};
     try {
@@ -4905,14 +4986,75 @@ export default function App() {
     }
   };
 
+  // Turned off with one of their chats open: that chat is no longer offered.
+  useEffect(() => {
+    if (externalChats.enabled || !isExternalChat(activeChatIdRef.current)) return;
+    handleSwitchChat(chatsRef.current.find(chat => !isExternalChat(chat.id))?.id || '');
+    // Only the setting closes a chat.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalChats.enabled]);
+
+  // What the chat panels need of the external agents; null while they are off,
+  // and then the panels are the built-in ones.
+  const externalPanel = externalChats.enabled ? {
+    agents: externalChats.agents,
+    problems: externalChats.problems,
+    isCreating: isCreatingExternalChat,
+    onNewChat: handleNewExternalChat,
+    onShowProblem: (problem) => setAlertMessage(`${problem.label}: ${problem.error}`),
+    options: externalOptions.chatId === activeChatId ? externalOptions.options : [],
+    onOptionChange: handleExternalOptionChange,
+    tasks: externalTasks.chatId === activeChatId ? externalTasks.tasks : [],
+  } : null;
+
+  // An external agent reads the disk and does not see unsaved text: the user
+  // saves it with the message, or the message is not sent.
+  const saveBeforeExternalTurn = async (chatId) => {
+    const contents = { ...fileContents };
+    if (selectedFile && !isBinaryEditorFile(selectedFile)) contents[selectedFile] = getCurrentTextFileContent();
+    const dirty = unsavedFilePaths({
+      openFiles: editorOpenFiles, fileContents: contents, diskContents: diskFileContentsRef.current, isBinary: isBinaryEditorFile,
+    });
+    if (dirty.length === 0) return true;
+    // Dialogs take Enter as OK, from the window: the press that sent the message
+    // is still on its way there and would answer a question nobody has seen.
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const agreed = await showConfirm(
+      t('externalChats.saveBeforeTurn', '{{agent}} reads files from the disk and does not see unsaved text. Save these files and send the message?\n\n{{files}}', { agent: agentLabelOf(chatId), files: dirty.join('\n') }),
+      t('externalChats.saveBeforeTurnTitle', 'Unsaved text'),
+      { okLabel: t('externalChats.saveAndSend', 'Save and send') },
+    );
+    if (!agreed) return false;
+    for (const filePath of dirty) {
+      if (filePath === selectedFile) {
+        if (!(await saveFile({ suppressCompile: true }))) return false; // it said why
+        continue;
+      }
+      const res = await fetch('/api/file/write', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projectPath: activeProject.project_path, filePath, content: contents[filePath] }),
+      }).catch(() => null);
+      if (!res?.ok) {
+        setAlertMessage(t('app.fileSaveFailedPath', { path: filePath }));
+        return false;
+      }
+      diskFileContentsRef.current[filePath] = contents[filePath];
+    }
+    return true;
+  };
+
   const handleSendMessage = async (e, retryMsg = null, options = {}) => {
     if (e && e.preventDefault) e.preventDefault();
     let targetChatId = options.chatIdOverride || activeChatId;
+    // A chat of Claude Code or Antigravity CLI: its commands are messages, and
+    // nothing of the built-in store (a retry's place, a resume) applies to it.
+    const external = isExternalChat(targetChatId);
 
     let userText = '';
     let displayText = '';
     let attachmentsSnapshot = [];
-    let clientMessageId = options.clientMessageId || retryMsg?.client_message_id || retryMsg?.clientMessageId || '';
+    let clientMessageId = options.clientMessageId || (!external && (retryMsg?.client_message_id || retryMsg?.clientMessageId)) || '';
 
     if (options.resumeInterrupted) {
       if (!activeProject || isTurnBusy()) return;
@@ -4942,7 +5084,7 @@ export default function App() {
       // A slash command is an operation on the project or the chat, not a
       // message: it never enters the conversation, and pending attachments
       // stay where they are for the next message.
-      if (isSlashCommandText(chatInput)) {
+      if (!external && isSlashCommandText(chatInput)) {
         const commandText = chatInput.trim();
         // Refused while a turn runs (/clear_chat erases the history the agent is
         // answering from) rather than handed to the model as text; the input
@@ -4978,7 +5120,7 @@ export default function App() {
     }
     // Text handed in by a caller (a retry, a scripted prompt) follows the same
     // rule as the composer: a command runs in its own window, never as a turn.
-    if (!options.resumeInterrupted && !options.skillInvocation && isSlashCommandText(userText)) {
+    if (!external && !options.resumeInterrupted && !options.skillInvocation && isSlashCommandText(userText)) {
       await runSlashCommand(userText.trim(), {
         onSkill: () => handleSendMessage(e, retryMsg, { ...options, skillInvocation: true }),
       });
@@ -4986,6 +5128,12 @@ export default function App() {
     }
     // Taken before any request below is made; every exit from here on releases it.
     localTurnRef.current = true;
+    if (external && !(await saveBeforeExternalTurn(targetChatId))) {
+      setChatInput(prev => (prev.trim() ? prev : userText));
+      setPendingAttachments(prev => (prev.length ? prev : attachmentsSnapshot));
+      localTurnRef.current = false;
+      return 'not_started';
+    }
     // A project may have no chat: the first message is what starts one.
     if (!targetChatId && !options.resumeInterrupted) {
       try {
@@ -5058,7 +5206,7 @@ export default function App() {
         if (options.replaceUiIndex !== undefined) {
           return [...prev.slice(0, options.replaceUiIndex), userMsg];
         }
-        if (retryMsg) {
+        if (retryMsg && !external) {
           const idx = prev.indexOf(retryMsg);
           if (idx !== -1) {
             return [...prev.slice(0, idx), userMsg];
@@ -5070,6 +5218,7 @@ export default function App() {
     setIsAgentRunning(true);
     setIsInterruptPending(false);
     setAgentStepInfo({ step: 0, maxSteps: null });
+    setExternalTasks({ chatId: '', tasks: [] });
     setProblems([]);
     setAchievementsMemory('');
     // The live stream buffers are deliberately NOT cleared here. They hold the
@@ -5148,6 +5297,10 @@ export default function App() {
       addLog('error', t('app.executionFailed', { error: err.message }));
       setChatMessages(prev => [...prev, { role: 'assistant', content: `🔴 Falha na execução: ${err.message}`, is_error: true, timestamp: new Date().toISOString() }]);
     } finally { localTurnRef.current = false; bindRunChat(''); setIsAgentRunning(false); setIsInterruptPending(false); fetchFiles(); fetchProblems(); }
+    if (external && chatsRef.current.find(chat => chat.id === targetChatId)?.auto_title_pending) {
+      // The agent names a new chat itself, after its first answer.
+      requestAutoTitleForChat(activeProject.name, targetChatId);
+    }
     return runOutcome;
   };
 
@@ -5498,6 +5651,10 @@ export default function App() {
     const content = message.content === '📎 Attachment' ? '' : (message.content || '');
     const attachments = message._attachments || [];
     if (!content.trim() && attachments.length === 0) return;
+    if (isExternalChat(activeChatId)) {
+      await handleSendMessage(null, null, { overrideText: content, overrideAttachments: attachments });
+      return;
+    }
     if (message.client_message_id) {
       // The stored row is reused (append_message dedupes on client_message_id),
       // so the user turn is answered again without being rewritten.
@@ -6285,6 +6442,7 @@ export default function App() {
                 onSwitchChat={handleSwitchChat}
                 onAutoRenameChat={handleAutoRenameChat}
                 autoRenamingChatIds={autoRenamingChatIds}
+                external={externalPanel}
               />
             </div>
 
@@ -6599,6 +6757,7 @@ export default function App() {
               onPendingChatModelChange={handlePendingChatModelChange}
               onAutoRenameChat={handleAutoRenameChat}
               autoRenamingChatIds={autoRenamingChatIds}
+              external={externalPanel}
             />
           )}
           {/* The IDE layout with every panel hidden: say so, and offer them,
@@ -6754,6 +6913,7 @@ export default function App() {
               onPendingChatModelChange={handlePendingChatModelChange}
               onAutoRenameChat={handleAutoRenameChat}
               autoRenamingChatIds={autoRenamingChatIds}
+              external={externalPanel}
             />
 
             {(isLoadingChat || isPending) && (
@@ -6927,7 +7087,7 @@ export default function App() {
         <MonitorsModal
           onClose={() => setIsMonitorsModalOpen(false)}
           activeProject={activeProject}
-          activeChatId={activeChatId}
+          activeChatId={isExternalChat(activeChatId) ? '' : activeChatId}
           onEventsSeen={() => setMonitorUnseenEvents(0)}
           onOpenChat={(event) => {
             setIsMonitorsModalOpen(false);

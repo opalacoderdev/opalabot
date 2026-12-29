@@ -112,20 +112,42 @@ def _desktop_open_command(target_path: str) -> list[str]:
     return ["xdg-open", target_path]
 
 
-def _external_app_env() -> dict[str, str]:
+def _external_app_env(base=None) -> dict[str, str]:
     """Return an environment safe for launching external host applications.
+
+    *base* is this process's environment unless another one is given.
 
     Strip PyInstaller's LD_LIBRARY_PATH so system apps (xdg-open, browsers,
     file managers, bash/awk helpers) do not load libraries from `_internal/`.
     A snap's LD_LIBRARY_PATH is its own runtime rather than a frozen loader's,
     and dropping it would break the helpers the snap itself ships.
     """
-    env = os.environ.copy()
+    env = dict(os.environ if base is None else base)
     if 'LD_LIBRARY_PATH_ORIG' in env:
         env['LD_LIBRARY_PATH'] = env['LD_LIBRARY_PATH_ORIG']
     elif 'LD_LIBRARY_PATH' in env and not _running_in_snap():
         del env['LD_LIBRARY_PATH']
     return env
+
+
+def _external_agent_env() -> dict[str, str]:
+    """The environment of Claude Code and Antigravity CLI in the chat.
+
+    The one OpalaBot was started with, not its current one: the API keys OpalaBot
+    loaded for its own models would otherwise be used, and billed, by the agent
+    in place of the user's sign-in. A key the user's own environment has stays.
+    """
+    from opalabot import STARTUP_ENVIRON
+
+    return _external_app_env(STARTUP_ENVIRON)
+
+
+def _project_folder_by_name(name: str) -> str:
+    from opalabot.config import DEFAULT_DB_PATH
+    from opalabot.project import ProjectStore
+
+    project = ProjectStore(db_path=DEFAULT_DB_PATH).load(name) if name else None
+    return project.project_path if project else ""
 
 
 def _open_url_in_browser(url: str) -> bool:
@@ -937,6 +959,9 @@ class AsyncHTTPServer:
         # them to `active_queues` (see publish_event).
         self._pending_events = collections.deque()
         self.active_terminal = None
+        # Claude Code and Antigravity CLI in the chat; None until first asked for.
+        self._external_chats_instance = None
+        self._agent_setup_instance = None
         self.temp_terminals = {}
         self.active_agent_task = None
         self.active_agent_event_queue = None
@@ -1188,7 +1213,84 @@ class AsyncHTTPServer:
                 print(f"[IDE Backend] Could not publish external agent access: {e}")
         print(f"[IDE Backend] Python Async server running on http://{self.host}:{self.port}")
 
+    def _external_chats(self):
+        """The chats of external agents (opalabot/external_chats.py), made at the first use."""
+        if self._external_chats_instance is None:
+            from .external_chats import ExternalChats
+            self._external_chats_instance = ExternalChats(_external_agent_env, _project_folder_by_name)
+        return self._external_chats_instance
+
+    async def _external_chats_setup(self, action, method, query, data) -> tuple[int, dict]:
+        """Settings > External agents in the chat: getting the chat's external agents ready (opalabot/agent_setup.py)."""
+        from . import external_chats
+        from .agent_setup import AgentSetup, SetupError
+
+        if not external_chats.is_enabled():
+            return 409, {"error": external_chats.OFF, "reason": "external_chats_off"}
+        if self._agent_setup_instance is None:
+            self._agent_setup_instance = AgentSetup(_external_agent_env)
+        setup = self._agent_setup_instance
+        agent = str(data.get('agent') or (query.get('agent') or [''])[0])
+        try:
+            if (method, action) == ('GET', ''):
+                return 200, await asyncio.to_thread(setup.state)
+            if (method, action) == ('GET', 'job'):
+                since = (query.get('since') or ['0'])[0]
+                return 200, {"job": setup.job(int(since) if since.isdigit() else 0)}
+            if (method, action) == ('GET', 'signed-in'):
+                return 200, {"ok": await asyncio.to_thread(setup.signed_in, agent)}
+            if (method, action) == ('POST', 'cancel'):
+                setup.cancel()
+                return 200, {"ok": True}
+            if (method, action) == ('POST', 'install'):
+                install = {"claude": setup.install_claude, "antigravity": setup.install_antigravity}.get(agent)
+                if install is None:
+                    raise SetupError("unknown_agent", f"There is no agent '{agent}' to install.")
+                return 200, {"job": await asyncio.to_thread(install)}
+            if (method, action) == ('POST', 'restart'):
+                # What was installed or signed in is read by the agent when it starts.
+                if not await self._external_chats().restart():
+                    raise SetupError("turn_active", "Wait for the agent's turn to end, or stop it, and try again.")
+                return 200, {"ok": True}
+            if (method, action) == ('POST', 'sign-in'):
+                return 200, await self._open_agent_sign_in(agent)
+        except SetupError as exc:
+            return 409, {"error": str(exc), "reason": exc.code}
+        return 404, {"error": "Not found"}
+
+    async def _open_agent_sign_in(self, agent_id):
+        """The sign-in of an agent's own program, in a terminal shown by the settings.
+
+        It belongs to the user, not to a project, so it needs none open.
+        """
+        import pathlib
+
+        from . import agent_clis
+        from .agent_setup import SetupError
+        from .external_chats import SIGN_IN
+        from .terminal_manager import TerminalSession
+
+        if agent_id not in SIGN_IN:
+            raise SetupError("unknown_agent", f"There is no sign-in for '{agent_id}'.")
+        agent = agent_clis.AGENT_CLIS[agent_id]
+        executable = await asyncio.to_thread(
+            lambda: agent_clis.find_cli(agent, agent_clis.chat_agent_search_path()))
+        if not executable:
+            raise SetupError("not_found", agent_clis.not_found_message(agent))
+        folder, term_id = str(pathlib.Path.home()), f"login-{agent_id}"
+        term = TerminalSession(folder)
+        term.start_reading(asyncio.get_running_loop())
+        previous = self.temp_terminals.get(term_id)
+        self.temp_terminals[term_id] = term
+        if previous is not None:
+            previous.close()
+        line = agent_clis.shell_line([executable, *SIGN_IN[agent_id]])
+        term.write(line + "\r")
+        return {"term_id": term_id, "command_line": line, "label": agent.label, "folder": folder}
+
     def stop(self):
+        if self._agent_setup_instance is not None:
+            self._agent_setup_instance.cancel()
         from .local_auth import unregister_local_api
         unregister_local_api(self.local_session)
         if self.external_access is not None:
@@ -1780,6 +1882,24 @@ class AsyncHTTPServer:
                 data = json.loads(body.decode('utf-8'))
             except:
                 pass
+
+        # Claude Code and Antigravity CLI in the chat (opalabot/external_chats.py).
+        # Before every other route: a request that names one of their chats must
+        # never reach the built-in store. A turn is started by the ordinary route.
+        from opalabot import external_chats
+        external_chat_id = external_chats.named_chat(query, data)
+        if external_chat_id and path != '/api/opalabot/run':
+            status, payload = await self._external_chats().handle(path, method, query, data, external_chat_id)
+            self.send_response(writer, status, json.dumps(payload).encode('utf-8'), "application/json")
+            return
+        if path.startswith('/api/external-chats/'):
+            action = path[len('/api/external-chats/'):]
+            if action == 'setup' or action.startswith('setup/'):
+                status, payload = await self._external_chats_setup(action[len('setup'):].strip('/'), method, query, data)
+            else:
+                status, payload = await self._external_chats().handle_general(action, method, query, data)
+            self.send_response(writer, status, json.dumps(payload).encode('utf-8'), "application/json")
+            return
 
         # 0. Clean LaTeX artifacts
         if path == '/api/latex/clean' and method == 'POST':
@@ -4522,6 +4642,8 @@ class AsyncHTTPServer:
             if fut and not fut.done():
                 fut.get_loop().call_soon_threadsafe(fut.set_result, value)
                 self.send_response(writer, 200, b'{"ok":true}', "application/json")
+            elif self._external_chats_instance is not None and self._external_chats_instance.answer(req_id, value):
+                self.send_response(writer, 200, b'{"ok":true}', "application/json")
             else:
                 self.send_response(writer, 404, b'{"error":"No pending request with that id"}', "application/json")
             return
@@ -4929,9 +5051,19 @@ class AsyncHTTPServer:
             from opalabot.agent_stdin import handle_run
             from opalabot import keep_awake
 
+            def emit_external(event):
+                # Interrupting has already told the window that the turn was cancelled.
+                if event.get("event") == "cancelled":
+                    self._emit_agent_cancelled_once(agent_task, event_queue)
+                else:
+                    event_queue.put_nowait(event)
+
             async def run_agent():
                 try:
-                    await handle_run(data)
+                    if external_chat_id:
+                        await self._external_chats().run(data, emit_external)
+                    else:
+                        await handle_run(data)
                 except asyncio.CancelledError:
                     self._emit_agent_cancelled_once(agent_task, event_queue)
                 except Exception as e:

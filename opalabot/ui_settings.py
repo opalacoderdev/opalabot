@@ -64,6 +64,9 @@ _DEFAULTS: dict[str, Any] = {
     # Set once the first window has imported its old localStorage. Later
     # windows, possibly on another port with an older copy, must not import.
     "client_prefs_imported": False,
+    # Claude Code and Antigravity CLI as agents of the chat
+    # (docs/specs/external_chats.md). Off, none of it is loaded or started.
+    "external_chats_enabled": False,
 }
 
 CLIENT_PREF_KEY_MAX_CHARS = 200

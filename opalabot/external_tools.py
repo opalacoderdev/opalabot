@@ -82,8 +82,11 @@ def _open_archive_member(archive_path: str, exe_name: str):
     raise FileNotFoundError(f"{exe_name} was not found inside {os.path.basename(archive_path)}")
 
 
-def install_executable_from_archive(archive_path: str, exe_name: str, bin_dir: str | None = None) -> str:
+def install_executable_from_archive(archive_path: str, exe_name: str, bin_dir: str | None = None,
+                                    *, member: str = "") -> str:
     """Copy one executable out of a downloaded archive into ``bin_dir``.
+
+    *member* is its name inside the archive, when that is not ``exe_name``.
 
     Only the named file is extracted, flattened into ``bin_dir``, so an archive
     cannot write anywhere else. The copy goes through a temporary file and
@@ -93,7 +96,7 @@ def install_executable_from_archive(archive_path: str, exe_name: str, bin_dir: s
     bin_dir = bin_dir or user_tools_bin_dir()
     os.makedirs(bin_dir, exist_ok=True)
     target = os.path.join(bin_dir, exe_name)
-    for source in _open_archive_member(archive_path, exe_name):
+    for source in _open_archive_member(archive_path, member or exe_name):
         fd, tmp_path = tempfile.mkstemp(prefix=f".{exe_name}.", dir=bin_dir)
         try:
             with os.fdopen(fd, "wb") as dest:
@@ -119,7 +122,9 @@ def managed_tool_paths() -> list[str]:
     from .document_exporter import get_pandoc_path
     from .latex_compiler import get_tectonic_path
 
-    return [path for path in (get_tectonic_path(), get_pandoc_path()) if path]
+    paths = [path for path in (get_tectonic_path(), get_pandoc_path()) if path]
+    agy = os.path.join(user_tools_bin_dir(), executable_name("agy"))  # installed by agent_setup.py
+    return [*paths, agy] if os.path.exists(agy) else paths
 
 
 def environment_with_managed_tools(env=None) -> dict:

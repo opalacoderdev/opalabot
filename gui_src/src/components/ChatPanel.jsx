@@ -27,6 +27,8 @@ import { buildQuoteExcerptPrompt } from '../utils/askAboutPrompt.js';
 import SearchChatsModal from './modals/SearchChatsModal.jsx';
 import ModelSelect from './ModelSelect.jsx';
 import { chatModelChoice, resolveChatModels, withChatModel } from '../utils/chatModels.js';
+import { AgentOptionsToolbar, AgentTaskList, NewChatMenu } from './ExternalChatControls.jsx';
+import { agentLabelOf, builtInChats, chatAbilities, chatLabel, isExternalChat, readAnswer } from '../utils/externalChats.js';
 import { contextWindowForPanel } from '../utils/contextWindow.js';
 import { isDefaultNewChatName } from '../utils/chatAutoTitle.js';
 import { reportModelNotices } from '../utils/modelNotices.js';
@@ -281,8 +283,14 @@ export default function ChatPanel({
   onPendingChatModelChange,
   onAutoRenameChat,
   autoRenamingChatIds = [],
+  // The external agents of the chat, null while they are off (App: `externalPanel`).
+  external = null,
 }) {
   const { t, i18n } = useTranslation();
+  // A chat of Claude Code or Antigravity CLI has the options its agent
+  // publishes, and none of what only the built-in agent does.
+  const isExternal = isExternalChat(activeChatId);
+  const can = chatAbilities(activeChatId, external?.agents);
   const isAutoRenamingActiveChat = Boolean(activeChatId && autoRenamingChatIds.includes(activeChatId));
   const { showPrompt, showAlert, showConfirm } = useCustomDialog();
   // The models this chat runs on: its own choice, else the project's default,
@@ -955,11 +963,13 @@ export default function ChatPanel({
   useEffect(() => {
     if (!slashMenuOpen) setSlashCommands(null);
   }, [slashMenuOpen, slashProjectPath]);
+  // The commands of one agent are not those of another.
+  useEffect(() => { setSlashCommands(null); }, [isExternal, activeChatId]);
 
   useEffect(() => {
     if (!slashMenuOpen || slashCommands !== null) return undefined;
     let cancelled = false;
-    fetch(`/api/opalabot/slash-commands?projectPath=${encodeURIComponent(slashProjectPath)}`)
+    fetch(`/api/opalabot/slash-commands?projectPath=${encodeURIComponent(slashProjectPath)}${isExternal ? `&chat_id=${encodeURIComponent(activeChatId)}` : ''}`)
       .then(async (res) => {
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
@@ -968,7 +978,7 @@ export default function ChatPanel({
       .then((commands) => { if (!cancelled) { setSlashCommands(commands); setSlashCommandsError(''); } })
       .catch((err) => { if (!cancelled) { setSlashCommands([]); setSlashCommandsError(err?.message || String(err)); } });
     return () => { cancelled = true; };
-  }, [slashMenuOpen, slashCommands, slashProjectPath]);
+  }, [slashMenuOpen, slashCommands, slashProjectPath, isExternal, activeChatId]);
 
   const slashMatches = useMemo(
     () => (slashMenuOpen ? filterSlashCommands(slashCommands || [], slashQueryText) : []),
@@ -1004,7 +1014,8 @@ export default function ChatPanel({
     setHistoryIndex(-1);
     setTempInput('');
     setChatInput('');
-    onRunSlashCommand?.(command.name);
+    if (isExternal) handleSendMessage(null, null, { overrideText: command.name });
+    else onRunSlashCommand?.(command.name);
   };
 
   // Returns true when the menu consumed the key.
@@ -1115,7 +1126,7 @@ export default function ChatPanel({
   // and every attachment competes with the conversation for it. Cloud models
   // take much larger batches, so the warning is scoped to the local case.
   const usesLocalModel = isLocalModelId(chatModels.model, activeProject?.api_base);
-  const showLocalAttachmentWarning = usesLocalModel && (pendingAttachments?.length || 0) >= 2;
+  const showLocalAttachmentWarning = !isExternal && usesLocalModel && (pendingAttachments?.length || 0) >= 2;
 
   // ---- Attachment helpers ----
   const supportedAttachmentMimes = new Set([
@@ -1263,7 +1274,7 @@ export default function ChatPanel({
 
   const handleCreateChatClick = () => {
     if (!activeProject) return;
-    const defaultName = `Chat ${chats.length + 1}`;
+    const defaultName = `Chat ${builtInChats(chats).length + 1}`;
     defaultNewChatNameRef.current = defaultName;
     setNewChatName(defaultName);
     setShowNewChatPrompt(true);
@@ -1322,9 +1333,10 @@ export default function ChatPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ project_name: activeProject.name, chat_id: id })
       });
+      if (isExternalChat(id)) await readAnswer(res);
       if (!res.ok) throw new Error('Failed to delete chat');
       const newChats = chats.filter(c => c.id !== id);
-      setChats(newChats);
+      setChats(prev => prev.filter(c => c.id !== id));
       if (activeChatId === id) {
         // Open the most recent chat left (the list is newest first), or none.
         handleSwitchChat(newChats[0]?.id || '');
@@ -1333,6 +1345,7 @@ export default function ChatPanel({
     } catch (err) {
       console.error(err);
       setChatToDelete(null);
+      if (isExternalChat(id)) showAlert(t('externalChats.deleteFailed', 'Could not delete the chat: {{error}}', { error: err.message }));
     }
   };
 
@@ -1959,7 +1972,7 @@ export default function ChatPanel({
               aria-label={t('chatPanel.switchChat', 'Switch chat')}
             >
               {chats.map(c => (
-                <option key={c.id} value={c.id}>{c.name}</option>
+                <option key={c.id} value={c.id}>{chatLabel(c, t('externalChats.untitled', 'Untitled chat'))}</option>
               ))}
             </select>
           ) : (
@@ -1967,7 +1980,7 @@ export default function ChatPanel({
           )}
         </span>
         <div className="vscode-chat-header-actions" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          {isAgentRunning && (
+          {isAgentRunning && !isExternal && (
             <span
               className="chat-msg-badge chat-msg-badge-step-running"
               title={t('chatPanel.stepsExecutedTooltip', 'Steps executed in this turn: {{step}}{{max}}', {
@@ -2206,7 +2219,7 @@ export default function ChatPanel({
                     {isCompact && <Check size={14} />}
                   </button>
                 )}
-                {activeChatId && onAutoRenameChat && (
+                {activeChatId && onAutoRenameChat && can.autoRename && (
                   <button
                     type="button"
                     className="vscode-overflow-menu-item"
@@ -2253,7 +2266,7 @@ export default function ChatPanel({
                   type="button"
                   className="vscode-overflow-menu-item"
                   onClick={handleClearChat}
-                  disabled={!activeProject || isAgentRunning}
+                  disabled={!activeProject || isAgentRunning || isExternal}
                   role="menuitem"
                 >
                   <Eraser size={14} />
@@ -2314,17 +2327,21 @@ export default function ChatPanel({
             style={{ flex: 1, minWidth: 0, padding: '2px 4px', fontSize: '11px', height: '22px' }}
           >
             {chats.map(c => (
-              <option key={c.id} value={c.id}>{c.name}</option>
+              <option key={c.id} value={c.id}>{chatLabel(c, t('externalChats.untitled', 'Untitled chat'))}</option>
             ))}
           </select>
           <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
             <button onClick={() => setShowSearchModal(true)} title={t('chat.searchChats', 'Search Chats')} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--vscode-text-fg)', display: 'flex', alignItems: 'center', padding: '2px' }}>
               <Search size={14} />
             </button>
+            {external ? (
+              <NewChatMenu external={external} onNewBuiltInChat={handleCreateChatClick} disabled={!activeProject} color="var(--vscode-fg-teal)" />
+            ) : (
             <button onClick={handleCreateChatClick} title={t('chatSidebar.newChat', 'New Chat')} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--vscode-fg-teal)', display: 'flex', alignItems: 'center', padding: '2px' }}>
               <Plus size={14} />
             </button>
-            {activeChatId && onAutoRenameChat && (
+            )}
+            {activeChatId && onAutoRenameChat && can.autoRename && (
               <button
                 onClick={() => { if (!isAutoRenamingActiveChat) onAutoRenameChat(activeChatId); }}
                 disabled={isAutoRenamingActiveChat}
@@ -2346,7 +2363,7 @@ export default function ChatPanel({
                 <Sparkles size={14} className={isAutoRenamingActiveChat ? 'spin-slow' : undefined} />
               </button>
             )}
-            {activeChatId && (
+            {activeChatId && can.remove && (
               <button onClick={(e) => handleDeleteChatClick(activeChatId, e)} title={t('chatPanel.deleteCurrentChat', 'Deletar Chat Atual')} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--vscode-fg-danger)', display: 'flex', alignItems: 'center', padding: '2px' }}>
                 <Trash2 size={14} />
               </button>
@@ -2357,7 +2374,9 @@ export default function ChatPanel({
 
       {chatToDelete && (
         <div style={{ padding: '8px', borderBottom: '1px solid var(--vscode-border)', background: 'var(--vscode-sidebar-bg)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          <span style={{ fontSize: '11px', color: 'var(--vscode-text-fg)' }}>{t('chatSidebar.deletePrompt', 'Deletar este chat e todo o seu histórico?')}</span>
+          <span style={{ fontSize: '11px', color: 'var(--vscode-text-fg)' }}>{isExternalChat(chatToDelete)
+            ? t('externalChats.deletePrompt', 'Delete this chat? The conversation is also erased from the history of {{agent}}.', { agent: agentLabelOf(chatToDelete) })
+            : t('chatSidebar.deletePrompt', 'Deletar este chat e todo o seu histórico?')}</span>
           <div style={{ display: 'flex', gap: '6px' }}>
             <button onClick={confirmDeleteChat} className="vscode-button" style={{ height: '24px', padding: '0 8px', fontSize: '11px', background: 'var(--vscode-fg-danger)', color: '#fff', border: 'none' }}>
               {t('chatSidebar.delete', 'Deletar')}
@@ -2390,6 +2409,8 @@ export default function ChatPanel({
         </div>
       )}
 
+      {isExternal && <AgentOptionsToolbar options={external?.options} onChange={external?.onOptionChange} />}
+      {!isExternal && (<>
       {/* Model selectors toolbar */}
       <div className="vscode-chat-toolbar" style={{ display: 'flex', gap: '8px', padding: '6px 10px', flexWrap: 'wrap' }}>
         <div style={modelSelectorGroupStyle}>
@@ -2649,6 +2670,7 @@ export default function ChatPanel({
           )}
         </div>
       )}
+      </>)}
       </div>
 
       {/* Message history */}
@@ -2787,7 +2809,7 @@ export default function ChatPanel({
           // A user turn without a following assistant turn is resumable.  System
           // messages are deliberately ignored because they are implementation
           // metadata and must not hide the continuation action after reload.
-          const canContinueUserMessage = isUser && isLastUserOrAssistantMessage && !isAgentRunning && editingMessageIndex !== i;
+          const canContinueUserMessage = !isExternal && isUser && isLastUserOrAssistantMessage && !isAgentRunning && editingMessageIndex !== i;
           const atts = msg._attachments || [];
           const persistedThoughtStream = !isUser ? String(msg._thoughtStream || '').trim() : '';
           // Reasoning kept in the store for this message: counted when the chat
@@ -2871,7 +2893,7 @@ export default function ChatPanel({
                     className={`vscode-chat-msg-header ${isUser ? 'chat-header-user' : 'chat-header-agent'}`}
                     style={{ margin: 0 }}
                   >
-                    {isUser ? t('chatPanel.you') : t('chatPanel.opalabot')}
+                    {isUser ? t('chatPanel.you') : (agentLabelOf(activeChatId) || t('chatPanel.opalabot'))}
                   </span>
                   {msg.timestamp && (
                     <span style={{ fontSize: '11px', color: 'var(--vscode-descriptionForeground, #717171)' }}>
@@ -2887,7 +2909,7 @@ export default function ChatPanel({
                   {deliveryState === 'queued' && (
                     <span
                       className="chat-msg-badge chat-msg-badge-waiting"
-                      title={t('chatPanel.queuedMessageHint', 'The agent receives this message at its next step.')}
+                      title={isExternal ? t('externalChats.queuedHint', 'The agent receives this message when this turn ends.') : t('chatPanel.queuedMessageHint', 'The agent receives this message at its next step.')}
                     >
                       <Clock size={11} />
                       {queuePosition > 1
@@ -2915,7 +2937,7 @@ export default function ChatPanel({
                     </span>
                   )}
                 </div>
-                {isUser && (
+                {isUser && !isExternal && (
                   <button
                     onClick={() => handleStartEditMessage(i, msg)}
                     disabled={isAgentRunning}
@@ -2939,7 +2961,7 @@ export default function ChatPanel({
                 )}
                 {/* A queued message is not part of the stored conversation yet,
                     so there is nothing here to branch from. */}
-                {!isQueued && (
+                {!isQueued && !isExternal && (
                 <button
                   onClick={() => handleBranchChat(i, msg)}
                   style={{
@@ -3101,7 +3123,7 @@ export default function ChatPanel({
                     <RefreshCw size={14} /> {t('chatPanel.tryAgain', 'Tentar Novamente')}
                   </button>
                 )}
-                {(isTurnCutShort || isTurnFailed || isTurnNoAnswer) && isLastUserOrAssistantMessage && !isAgentRunning && (
+                {!isExternal && (isTurnCutShort || isTurnFailed || isTurnNoAnswer) && isLastUserOrAssistantMessage && !isAgentRunning && (
                   <div style={{ marginTop: '10px' }}>
                     <div style={{ fontSize: '12px', color: 'var(--vscode-descriptionForeground)', marginBottom: '6px' }}>
                       <AlertTriangle size={12} aria-hidden="true" style={{ verticalAlign: '-2px', marginRight: '4px' }} />{isTurnFailed
@@ -3151,6 +3173,7 @@ export default function ChatPanel({
                         <AlertTriangle size={12} aria-hidden="true" style={{ verticalAlign: '-2px', marginRight: '4px' }} />{t('app.interruptionNotice')}
                       </div>
                     )}
+                    {!isExternal && (
                     <button
                       type="button"
                       onClick={() => runChatAction(() => handleSendMessage(null, null, {
@@ -3173,6 +3196,7 @@ export default function ChatPanel({
                     >
                       <ArrowRight size={14} /> {t('chatPanel.continue', 'Continuar')}
                     </button>
+                    )}
                   </div>
                 )}
                 {canContinueUserMessage && (
@@ -3212,7 +3236,7 @@ export default function ChatPanel({
           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <span className="vscode-chat-msg-header chat-header-agent" style={{ margin: 0 }}>
-                {t('chatPanel.opalabot')}
+                {agentLabelOf(activeChatId) || t('chatPanel.opalabot')}
               </span>
               <span
                 className="chat-msg-badge chat-msg-badge-step-running"
@@ -3430,6 +3454,7 @@ export default function ChatPanel({
             </span>
           </div>
         )}
+        {isExternal && <AgentTaskList tasks={external?.tasks} />}
         {isLiveTurnOnScreen && (
           <AgentActivityPanel
             activity={agentActivity}
@@ -3447,7 +3472,9 @@ export default function ChatPanel({
           <div className="chat-queue-strip">
             <Clock size={12} style={{ flexShrink: 0 }} />
             <span style={{ flex: 1 }}>
-              {queuedMessages.length === 1
+              {isExternal
+                ? t('externalChats.queueStatus', 'Sent to {{agent}} as soon as this turn ends.', { agent: agentLabelOf(activeChatId) })
+                : queuedMessages.length === 1
                 ? t('chatPanel.queueStatusOne', 'Message sent. The agent reads it at its next step.')
                 : t('chatPanel.queueStatusMany', '{{count}} messages sent. The agent reads them at its next steps.', { count: queuedMessages.length })}
             </span>
@@ -3471,7 +3498,7 @@ export default function ChatPanel({
           </div>
         )}
         {/* Composer toolbar with expandable heartbeat / effort mode selector */}
-        {!isCompact && (
+        {!isCompact && !isExternal && (
           <div className="vscode-chat-composer-toolbar">
             {heartbeatSelector}
             {reasoningSelector}
@@ -3515,8 +3542,8 @@ export default function ChatPanel({
             onChange={handleFileInputChange}
             id="chat-file-input"
           />
-          {isCompact && heartbeatSelector}
-          {isCompact && reasoningSelector}
+          {isCompact && !isExternal && heartbeatSelector}
+          {isCompact && !isExternal && reasoningSelector}
           {/* Paperclip button */}
           <button
             type="button"
@@ -3577,11 +3604,13 @@ export default function ChatPanel({
               !activeProject ? t('chatPanel.setProjectFirst') :
               isEvolvingPrompt ? t('chatPanel.evolving', 'Evolving...') :
               isAgentRunning ? t('chatPanel.sendWhileRunning', 'Send a message to the running agent...') :
+              isExternal ? t('externalChats.ask', 'Ask {{agent}}...', { agent: agentLabelOf(activeChatId) }) :
               t('chatPanel.askOpalaBot')
             }
             className="vscode-chat-textarea"
           />
           {/* Evolve Prompt Button */}
+          {!isExternal && (
           <button
             type="button"
             onClick={isEvolvingPrompt ? handleCancelEvolvePrompt : handleEvolvePrompt}
@@ -3611,6 +3640,7 @@ export default function ChatPanel({
               <Sparkles size={14} style={{ color: (!activeProject || !chatInput.trim() || isAgentRunning) ? 'inherit' : 'var(--vscode-fg-teal)' }} />
             )}
           </button>
+          )}
           {/* Stop and Send coexist during a turn: stopping and adding to it are
               different intentions, and hiding Send is what forced a user to
               interrupt the agent just to say one more thing. */}
@@ -3632,7 +3662,9 @@ export default function ChatPanel({
             className="vscode-button"
             style={{ padding: '6px' }}
             title={isAgentRunning
-              ? t('chatPanel.sendToRunningAgent', 'Send to the running agent (delivered at its next step)')
+              ? isExternal
+                ? t('externalChats.queuedHint', 'The agent receives this message when this turn ends.')
+                : t('chatPanel.sendToRunningAgent', 'Send to the running agent (delivered at its next step)')
               : undefined}
           >
             <ArrowRight size={14} />

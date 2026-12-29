@@ -66,6 +66,7 @@ The client desktop application is a project-centric AI agent workspace — the a
 - **Monitor Agents (`opalabot/monitors/`)**: Background watchers that notify the user or wake a chat, run by a per-user daemon that outlives the window and starts at login. See §2.24.
 - **Cloud Project Mirroring (`opalabot/cloud/`)**: An opt-in, per-project mirror of a project to cloud storage, behind a provider-neutral facade (`CloudStorageProvider`). Disabled by default; nothing leaves the machine until a user turns it on for a specific project. See §2.15.
 - **MCP Connectors (`opalabot/connectors/`, `agenticblocks/tools/mcp_client.py`)**: External Model Context Protocol servers — remote (Streamable HTTP, optionally OAuth) or local (stdio) — whose tools the chat agent can use, each call behind the permission gate. See §2.25.
+- **External agents of the chat (`opalabot/external_chats.py`)**: Claude Code and Antigravity CLI answering in chats of their own beside the built-in agent's, over the Agent Client Protocol. Off by default. See 2.37.
 - **External Agents (`opalabot/external_access.py`)**: The reverse direction: coding agents outside OpalaBot (Claude Code, Antigravity CLI) connecting to it over MCP to drive the window. Off by default. See §2.34.
 - **Moving Monitors and Connectors (`opalabot/transfer.py`)**: A portable bundle of monitor and connector definitions, without secrets or machine state, exported on one machine and imported on another. See §2.26.
 - **User Instructions and User Memory (`opalabot/user_memory.py`)**: The user's own `AGENTS.md` for every project, and a memory of facts about the user shared by the projects that opt in. See §2.36.
@@ -1534,6 +1535,17 @@ Two layers above a project's own `AGENTS.md` (§2.31) and core memory, so what t
 - **Machine-local**: neither the user memory, the instructions file nor `user_memory_mode` is in the cloud mirror (§2.15, not in `PORTABLE_PROJECT_FIELDS`), the chats export, the mobile app's borrowed context (§2.21) or the monitor/connector transfer bundle (§2.26). A mirrored project therefore arrives `off` on another machine.
 - **API**: `GET /api/user-memory` (entries, usage, instructions file), `POST /api/user-memory/{add,update,remove}`, `POST /api/user-memory/instructions`; the mode is a field of `/api/opalabot/update-project` (validated: an unknown value is refused, not turned off) and of `PROJECT_SETTINGS_FIELDS`, so a change reaches a running turn's project.
 - **Tests**: `tests/test_user_memory.py`; the prompt tests measure their token budgets on a writing project (`tests/test_prompt_features.py`); `tests/conftest.py` points the instructions file at an empty home so the developer's own never enters a test's prompt.
+
+### 2.37 Claude Code and Antigravity CLI in the Chat (`opalabot/external_chats.py`, `opalabot/agent_chat.py`, `opalabot/acp_client.py`, `gui_src/src/hooks/useExternalChats.js`)
+
+The chat panel can hold conversations answered by Claude Code or Antigravity CLI, with OpalaBot as an ACP client. Decisions and limits: [docs/specs/external_chats.md](docs/specs/external_chats.md).
+
+- **Off by default, and inert while off** (`external_chats_enabled`, `GET|POST /api/external-chats/settings`): no program is looked for, the `acp` package is not imported (`ExternalChats.agents` imports it at the first use), and the panels render their built-in controls (`externalPanel` is null in `App.jsx`).
+- **The id routes the request**: `ext:<agent>:<session>`. `route_api` hands every request whose `chat_id` or `source_chat_id` has the prefix to `ExternalChats.handle` before the built-in routes; what an external chat does not support is refused with 409 `external_chat`. Only `/api/opalabot/run` continues to the ordinary route, which runs `ExternalChats.run` instead of `handle_run` inside the same turn slot, stream, interruption and keep-awake. `/api/opalabot/input_response` asks the external agents after the built-in pending questions.
+- **Layers**: `acp_client.AcpAgent` (one process, ACP to the window's events) → `agent_chat.AgentChats` (the chats of one agent, the message, the turn's checkpoint) → `external_chats.ExternalChats` (both agents, ids, HTTP answers). `claude_agent` and `antigravity_agent` know how each program is found, started, checked and published; `agent_setup.AgentSetup` installs what is missing as one cancellable job.
+- **The agents get the environment OpalaBot was started with** (`opalabot.STARTUP_ENVIRON`, `_external_agent_env`), not the current one, which holds the API keys loaded for OpalaBot's own models.
+- **One list in the window** (`utils/externalChats.js`): `setChats` with a list replaces only the built-in chats, and external ones always follow them, so a project still opens on its newest built-in chat.
+- **Tests**: `tests/test_acp_client.py` and `tests/test_external_chats.py` (over a real process, `tests/acp_scripted_agent.py`), `tests/test_agent_setup.py` (its installations run on POSIX only), `gui_src/src/utils/__tests__/externalChats.test.js`.
 
 ## 3. Publisher and Donations
 

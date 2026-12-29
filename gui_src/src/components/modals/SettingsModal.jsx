@@ -22,6 +22,7 @@ import {
   agentRegistrationCommands,
 } from '../../utils/windowCommandChannel.js';
 import ExternalAgentsPanel from './ExternalAgentsPanel.jsx';
+import ExternalChatsSettings from './ExternalChatsSettings.jsx';
 import { snapWarning } from '../../utils/agentLauncher.js';
 
 // Target languages offered by the "Translate to" setting. The values are the
@@ -1330,6 +1331,8 @@ export default function SettingsModal({
                   <ExternalAgentsPanel t={t} showConfirm={showConfirm} showAlert={showAlert} projectPath={activeProjectPath} />
                 )}
               </div>
+
+              <ExternalChatsSettings showConfirm={showConfirm} theme={theme} uiScale={uiScale} />
 
               {/* Docker Sandbox */}
               <div className="flex flex-col" style={{ gap: '8px', borderTop: '1px solid var(--vscode-border)', paddingTop: '12px' }}>

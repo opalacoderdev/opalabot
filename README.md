@@ -323,6 +323,10 @@ From a terminal, `/connectors` inside the CLI does the same (`/help /connectors`
 
 ---
 
+### Claude Code and Antigravity CLI in the chat
+
+If you use Claude Code or Antigravity CLI, they can answer in OpalaBot's chat panel, beside the built-in agent. Turn it on in **Settings > External agents in the chat**, which also installs what is missing and opens each program's own sign-in. The **+** of the chats then asks who answers the new one. Their turns appear in Review and can be undone like the built-in agent's. The conversations stay in the history of the program that answered: they are not in OpalaBot's export, cloud sync or mobile app. Details: [docs/specs/external_chats.md](docs/specs/external_chats.md).
+
 ## ⌨️ Command-line interface
 
 The same agent, projects and skills, in a terminal instead of a window.

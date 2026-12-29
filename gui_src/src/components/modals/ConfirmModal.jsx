@@ -1,6 +1,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Bell } from 'lucide-react';
+import { approvalDetails } from '../../utils/externalChats.js';
 
 // Modal displayed when the backend emits an input_request (Yes/No confirmation).
 //
@@ -17,6 +18,7 @@ export default function ConfirmModal({ confirmRequest, onConfirm }) {
   const { t } = useTranslation();
 
   if (!confirmRequest) return null;
+  const details = approvalDetails(confirmRequest);
 
   const buttonLabel = (key, defaultValue) => {
     const label = t(key, { defaultValue });
@@ -26,7 +28,7 @@ export default function ConfirmModal({ confirmRequest, onConfirm }) {
   return (
     <div className="vscode-modal-overlay">
       <div className="vscode-modal" style={{
-        maxWidth: '420px',
+        maxWidth: details.length > 0 ? '640px' : '420px',
         width: '90%',
         maxHeight: 'calc(90 * var(--ui-vh))',
         display: 'flex',
@@ -46,6 +48,12 @@ export default function ConfirmModal({ confirmRequest, onConfirm }) {
           <p style={{ fontSize: '14px', color: 'var(--vscode-text-fg)', lineHeight: 1.6, marginBottom: '16px', marginTop: '16px', whiteSpace: 'pre-wrap', wordBreak: 'break-word', overflowWrap: 'break-word' }}>
             {confirmRequest.prompt}
           </p>
+          {details.map(({ name, value }) => (
+            <div key={name} style={{ marginBottom: '12px', fontSize: '12px' }}>
+              <div style={{ color: 'var(--vscode-descriptionForeground)', marginBottom: '2px' }}>{name}</div>
+              <pre style={{ margin: 0, padding: '6px 8px', background: 'var(--vscode-input-bg)', borderRadius: '4px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{value}</pre>
+            </div>
+          ))}
         </div>
 
         {/* Footer Buttons */}
@@ -105,7 +113,18 @@ export default function ConfirmModal({ confirmRequest, onConfirm }) {
                 </button>
               );
             }
-            return null;
+            // An answer of an external agent outside the four above, with its own name for it.
+            const choice = confirmRequest.choices?.find(item => item.value === opt);
+            return choice ? (
+              <button
+                key={opt}
+                onClick={() => onConfirm(opt)}
+                className="vscode-button"
+                style={{ background: 'transparent', border: '1px solid var(--vscode-border)', color: 'var(--vscode-text-fg)' }}
+              >
+                {choice.label}
+              </button>
+            ) : null;
           })}
         </div>
       </div>

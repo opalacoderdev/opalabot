@@ -3,6 +3,8 @@ import { Plus, MessageSquare, Trash2, Pencil, Sparkles } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useCustomDialog } from './modals/CustomDialogProvider';
 import { isDefaultNewChatName } from '../utils/chatAutoTitle.js';
+import { NewChatMenu } from './ExternalChatControls.jsx';
+import { agentLabelOf, builtInChats, chatAbilities, chatLabel, isExternalChat, readAnswer, withChatTitle } from '../utils/externalChats.js';
 
 export default function ChatSidebar({
   chats,
@@ -14,9 +16,11 @@ export default function ChatSidebar({
   onSwitchChat,
   onAutoRenameChat,
   autoRenamingChatIds = [],
+  // The external agents of the chat, null while they are off (App: `externalPanel`).
+  external = null,
 }) {
   const { t } = useTranslation();
-  const { showPrompt } = useCustomDialog();
+  const { showPrompt, showAlert } = useCustomDialog();
   const [showNewChatPrompt, setShowNewChatPrompt] = useState(false);
   const [newChatName, setNewChatName] = useState('');
   const defaultNewChatNameRef = useRef('');
@@ -39,14 +43,17 @@ export default function ChatSidebar({
           new_name: newName.trim()
         })
       });
+      if (isExternalChat(id)) {
+        const { name } = await readAnswer(res); // as the agent stored it
+        setChats(prev => withChatTitle(prev, id, name));
+        return;
+      }
       if (!res.ok) throw new Error('Failed to rename chat');
-      
-      const newChats = chats.map(c => (
-        c.id === id ? { ...c, name: newName.trim(), auto_title_pending: false } : c
-      ));
-      setChats(newChats);
+
+      setChats(prev => withChatTitle(prev, id, newName.trim()));
     } catch (err) {
       console.error(err);
+      if (isExternalChat(id)) showAlert(t('externalChats.renameFailed', 'Could not rename the chat: {{error}}', { error: err.message }));
     }
   };
 
@@ -54,7 +61,7 @@ export default function ChatSidebar({
 
   const handleCreateChatClick = () => {
     if (!activeProject) return;
-    const defaultName = `Chat ${chats.length + 1}`;
+    const defaultName = `Chat ${builtInChats(chats).length + 1}`;
     defaultNewChatNameRef.current = defaultName;
     setNewChatName(defaultName);
     setShowNewChatPrompt(true);
@@ -105,9 +112,10 @@ export default function ChatSidebar({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ project_name: activeProject.name, chat_id: id })
       });
+      if (isExternalChat(id)) await readAnswer(res);
       if (!res.ok) throw new Error('Failed to delete chat');
       const newChats = chats.filter(c => c.id !== id);
-      setChats(newChats);
+      setChats(prev => prev.filter(c => c.id !== id));
       if (activeChatId === id) {
         // Open the most recent chat left (the list is newest first), or none.
         handleSwitchChat(newChats[0]?.id || '');
@@ -116,6 +124,7 @@ export default function ChatSidebar({
     } catch (err) {
       console.error(err);
       setChatToDelete(null);
+      if (isExternalChat(id)) showAlert(t('externalChats.deleteFailed', 'Could not delete the chat: {{error}}', { error: err.message }));
     }
   };
 
@@ -124,6 +133,9 @@ export default function ChatSidebar({
       {/* Header */}
       <div className="vscode-sidebar-header">
         <span className="vscode-sidebar-title">{t('chatPanel.header', 'Chats')}</span>
+        {external ? (
+          <NewChatMenu external={external} onNewBuiltInChat={handleCreateChatClick} disabled={!activeProject} color="var(--vscode-text-fg)" />
+        ) : (
         <button
           onClick={handleCreateChatClick}
           style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--vscode-text-fg)' }}
@@ -131,6 +143,7 @@ export default function ChatSidebar({
         >
           <Plus size={14} />
         </button>
+        )}
       </div>
 
       {showNewChatPrompt && (
@@ -156,7 +169,9 @@ export default function ChatSidebar({
 
       {chatToDelete && (
         <div style={{ padding: '8px', borderBottom: '1px solid var(--vscode-border)', background: 'var(--vscode-sidebar-bg)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          <span style={{ fontSize: '11px', color: 'var(--vscode-text-fg)' }}>{t('chatSidebar.deletePrompt', 'Deletar este chat e todo o seu histórico?')}</span>
+          <span style={{ fontSize: '11px', color: 'var(--vscode-text-fg)' }}>{isExternalChat(chatToDelete)
+            ? t('externalChats.deletePrompt', 'Delete this chat? The conversation is also erased from the history of {{agent}}.', { agent: agentLabelOf(chatToDelete) })
+            : t('chatSidebar.deletePrompt', 'Deletar este chat e todo o seu histórico?')}</span>
           <div style={{ display: 'flex', gap: '6px' }}>
             <button onClick={confirmDeleteChat} className="vscode-button" style={{ height: '24px', padding: '0 8px', fontSize: '11px', background: 'var(--vscode-fg-danger)', color: '#fff', border: 'none' }}>
               {t('chatSidebar.delete', 'Deletar')}
@@ -175,6 +190,7 @@ export default function ChatSidebar({
           {chats.map(c => {
             const isActive = activeChatId === c.id;
             const isAutoRenaming = autoRenamingChatIds.includes(c.id);
+            const can = chatAbilities(c.id, external?.agents);
             return (
               <div
                 key={c.id}
@@ -184,10 +200,10 @@ export default function ChatSidebar({
               >
                 <MessageSquare size={14} style={{ marginRight: '8px', color: isActive ? 'var(--vscode-fg-teal)' : 'var(--vscode-text-muted)' }} />
                 <div className="truncate flex-1" style={{ fontSize: '12px' }}>
-                  {c.name}
+                  {chatLabel(c, t('externalChats.untitled', 'Untitled chat'))}
                 </div>
                 <div style={{ display: 'flex', gap: '4px' }}>
-                  {onAutoRenameChat && (
+                  {onAutoRenameChat && can.autoRename && (
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
@@ -210,6 +226,7 @@ export default function ChatSidebar({
                       <Sparkles size={12} className={isAutoRenaming ? 'spin-slow' : undefined} />
                     </button>
                   )}
+                  {can.rename && (
                   <button
                     onClick={(e) => handleRenameChatClick(c.id, c.name, e)}
                     style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--vscode-text-subtle)', padding: '2px 4px' }}
@@ -217,6 +234,8 @@ export default function ChatSidebar({
                   >
                     <Pencil size={12} />
                   </button>
+                  )}
+                  {can.remove && (
                   <button
                     onClick={(e) => handleDeleteChatClick(c.id, e)}
                     style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--vscode-text-subtle)', padding: '2px 4px' }}
@@ -224,6 +243,7 @@ export default function ChatSidebar({
                   >
                     <Trash2 size={12} />
                   </button>
+                  )}
                 </div>
               </div>
             );

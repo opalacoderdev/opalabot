@@ -91,6 +91,26 @@ def terminal_search_path() -> str:
     return env.get("PATH", "")
 
 
+def claude_launcher() -> str:
+    """Where Claude Code installs its own command, also when OpalaBot asks it to (claude_agent.py)."""
+    from .external_tools import executable_name
+
+    return os.path.join(os.path.expanduser("~"), ".local", "bin", executable_name("claude"))
+
+
+def chat_agent_search_path() -> str:
+    """The terminal's ``PATH`` and, last, the folder where Claude Code installs itself.
+
+    For the agents of the chat (external_chats.py) alone: that installer may leave its
+    folder out of ``PATH``. Other programs share it, and at the end it hides none.
+    """
+    path, folder = terminal_search_path(), os.path.dirname(claude_launcher())
+    present = {os.path.normcase(entry) for entry in path.split(os.pathsep)}
+    if os.path.normcase(folder) in present or not os.path.exists(claude_launcher()):
+        return path
+    return f"{path}{os.pathsep}{folder}"
+
+
 def find_cli(agent: AgentCli, search_path: str | None = None) -> str | None:
     path = terminal_search_path() if search_path is None else search_path
     return shutil.which(agent.executable, path=path)
