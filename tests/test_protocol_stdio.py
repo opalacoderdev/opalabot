@@ -66,7 +66,7 @@ def test_on_windows_a_stream_is_opened_on_the_handle_descriptor():
         out = recover_std_stream(1, platform="win32", fd_from_handle=lambda fd: write_fd)
         out.write("ação\n")
         out.flush()
-        assert os.read(read_fd, 100).decode("utf-8") == "ação\n"
+        assert os.read(read_fd, 100).decode("utf-8") == "ação" + os.linesep
         assert recover_std_stream(0, platform="win32", fd_from_handle=lambda fd: None) is None
     finally:
         os.close(read_fd)

@@ -71,7 +71,16 @@ async def _connect(agent, client):
 async def _close(conn, server, files):
     await conn.close()
     server.cancel()
-    for handle in files:
+    # The write ends first, so both reader threads see the end of their pipe: on
+    # Windows, closing a descriptor another thread is reading from blocks.
+    agent_in, agent_out, client_in, client_out = files
+    for handle in (agent_out, client_out):
+        try:
+            handle.close()
+        except OSError:
+            pass
+    await asyncio.sleep(0.1)
+    for handle in (agent_in, client_in):
         try:
             handle.close()
         except OSError:
