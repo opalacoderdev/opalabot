@@ -699,6 +699,10 @@ async def cmd_models(state: REPLState, _args: list[str]) -> None:
     T.console.print(f"\n[dim]Models for project '{state.display_name}':[/dim]")
     T.console.print(f"  [cyan]main[/cyan]        {main_model}")
     T.console.print(f"  [cyan]worker[/cyan]      {alt_model}  [dim]({alt_origin})[/dim]")
+    from .external_worker import agent_label, worker_agent_for
+    helper_agent = worker_agent_for(state.project)
+    if helper_agent:
+        T.console.print(f"  [cyan]helpers[/cyan]     {agent_label(helper_agent)}  [dim](project settings)[/dim]")
     team_model = str(getattr(state.project, "team_model", "") or "")
     T.console.print(
         f"  [cyan]team[/cyan]        {team_model or alt_model}"

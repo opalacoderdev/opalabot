@@ -57,7 +57,10 @@ def build_options(project) -> list:
 
     models = [_choice(*_model_pair(_model_label(model))) for model in load_models() if model.get("id")]
     fallback = str(project.model or "").strip() or get_default_model_id() or "—"
-    worker_fallback = str(project.worker_model or "").strip()
+    from .external_worker import agent_label
+
+    worker_agent = str(getattr(project, "worker_agent", "") or "").strip()
+    worker_fallback = agent_label(worker_agent) if worker_agent else str(project.worker_model or "").strip()
     # The notices of a file-configured model belong to turns, not to a listing.
     with collect_model_notices():
         entry = catalog_entry(main_agent_model(project))

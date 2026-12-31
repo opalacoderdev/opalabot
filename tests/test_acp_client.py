@@ -169,6 +169,17 @@ def test_an_answer_reaches_the_agent_as_its_own_option(answer, chosen):
     assert window.named("input_request_closed")[0]["id"] == question["id"]
 
 
+def test_an_edit_is_asked_with_its_file_and_its_passages():
+    question = turn("ask to edit", "yes").named("input_request")[0]
+    assert question["kind"] == "edit" and len(question["diffs"]) == 2
+    [change] = question["changes"]
+    assert change["path"] == "sub/main.tex" and not change["created"]
+    replaced, removed = change["passages"]
+    assert replaced["before"][-1] == {"text": "radians", "changed": True}
+    assert replaced["after"][-1] == {"text": "rad", "changed": True}
+    assert removed["after"] == []
+
+
 def test_refusing_is_possible_when_the_agent_offers_no_refusal():
     assert turn("ask without refusal", "no").named("agent_response")[0]["response"] == "dismissed"
 

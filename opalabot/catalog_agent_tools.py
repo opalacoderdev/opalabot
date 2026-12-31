@@ -195,6 +195,14 @@ def catalog_summary() -> str:
             f"- worker: {resolution.worker_model or resolution.model or '(none)'} "
             f"(from: {resolution.worker_source})"
         )
+        from .external_worker import agent_label, worker_agent_for
+
+        helper_agent = worker_agent_for(project)
+        if helper_agent:
+            lines.append(
+                f"- helpers (run_skill): run on {agent_label(helper_agent)}, chosen in the project settings; "
+                "the worker model above is what subagents and teams use"
+            )
         lines.append(f"- team: {team or 'follows the worker model'}")
         lines.append(
             f"- project defaults: main={getattr(project, 'model', '') or '-'}, "

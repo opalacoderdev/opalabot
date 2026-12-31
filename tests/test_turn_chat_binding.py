@@ -258,10 +258,11 @@ def test_a_second_start_from_this_window_cannot_idle_the_running_turn():
         assert body.count("localTurnRef.current = false;") >= 1
 
     # Every exit after the lock in handleSendMessage releases it: a failed
-    # creation of the chat a first message starts, the failed truncate, the
+    # creation of the chat a first message starts, the same for a chat of the
+    # project's external agent (or the user declining it), the failed truncate, the
     # message to an external agent given back because files stay unsaved, and
     # the run itself.
-    assert send.count("localTurnRef.current = false;") == 4
+    assert send.count("localTurnRef.current = false;") == 5
 
     # A slash command checks and takes the same lock with no await between,
     # and releases it on every exit.

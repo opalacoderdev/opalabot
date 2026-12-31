@@ -24,7 +24,8 @@ OpalaBot has three parts working together:
    previews for Markdown, HTML and PDF, and a rich-text mode. The window's layout (IDE,
    Studio, Study, CLI, Chat…) is chosen in the selector at the right end of the status bar,
    next to the buttons that show and hide the workspace files, the terminal and the
-   chat. In the **CLI layout** the terminal fills the window.
+   chat. In the **CLI layout** the terminal fills the window. Each project opens in the
+   layout you last left it in.
 3. **Document tools** — LaTeX projects get a PDF preview side by side, SyncTeX to jump
    between the PDF and the `.tex` line that produced it, a model-based WYSIWYG mode,
    and local compilation with Tectonic, which needs no system-wide LaTeX installation.
@@ -297,6 +298,8 @@ Both tabs offer:
     send their own budget (20, 50, 100) with each turn. When the budget runs out, the
     agent is asked once more for its answer, with no further tool calls allowed.
   - `max_context_tokens` — context budget ceiling before summarization.
+  - `auto_compact_threshold` — fraction of context (default `0.8`) at which the conversation is
+    compacted into a summary; `1` disables it.
   - `eviction_threshold` — fraction of context (default `0.85`) at which older turns are
     condensed into a running summary.
   - `memory_pressure_threshold` — threshold for aggressive memory compaction.
@@ -350,8 +353,11 @@ Three useful shortcuts:
 
 - **Ask the assistant** — "register model X on connection Y" works too; see *Can
   OpalaBot configure itself?*
-- **Import local Ollama models** — one button in Edit Models queries your running
-  Ollama at `http://127.0.0.1:11434/api/tags` and registers everything it finds.
+- **Load Models…** — this button in Edit Models asks a connection's provider which models it
+  offers and registers the ones you leave checked, all at once. It works with any registered
+  connection and with the Ollama on this computer, whose connection is created when you
+  register its models. Every new model starts checked, so with a long list (OpenRouter's, for
+  example) use the filter with **Uncheck shown** and **Check shown**.
 - **Deleting a connection that still has models is refused.** That is intentional: a
   project must never point at a model whose credentials cannot be resolved.
 
@@ -440,6 +446,11 @@ When you register a model in the catalog you can declare capabilities:
 - **`force_vision`** (a model parameter) — declares that a model accepts images when
   LiteLLM does not know it (a local llava or Qwen-VL, for instance). It decides whether a
   helper running on that model is offered image work.
+- **Assisted editing (for small models)** (`edit_assist`) — turn it on for a model whose file
+  edits often fail because it does not copy text exactly. Reads then show line numbers, a file
+  must be read before it is edited, and an edit whose only mistake is in escapes or indentation
+  is corrected, and says so, when it matches a single place. Leave it off for models that edit
+  well.
 - **`num_ctx`** — optional catalog-level context window override for this model.
 
 Prompt profile and auxiliary work are **two independent settings**: the first says how
@@ -625,8 +636,11 @@ with the same arguments this many times, the repeat is blocked before it execute
 the model is told to change its approach. Lower it if a small local model tends to spin;
 raise it only if you have a legitimate repetitive workflow.
 
-**Eviction threshold** — default `0.85`. Older turns start being summarised out of the
-working context once the window is 85% full, rather than waiting for it to overflow.
+**Auto-compact threshold** — default `0.8`. When the window is 80% full, the conversation is
+compacted into a summary (see *How does the context window work here?*); `1` turns this off.
+
+**Eviction threshold** — default `0.85`. If the window still reaches 85%, the oldest turns are
+summarised out of the working context, rather than waiting for it to overflow.
 
 **Thinking & Reasoning Fallback** — leave thinking off unless the model's documentation
 confirms support. If you use a reasoning model locally (such as DeepSeek-R1 or Qwen
@@ -685,6 +699,17 @@ beamer presentations, CVs).
 - **Conflict detection & safety** — if any template file already exists in your project,
   OpalaBot detects the conflict, warns you, lists the conflicting files, and asks for
   explicit confirmation before overwriting anything.
+
+### 3. MCP plugins (`MCP plugins` tab)
+
+Tool servers that run on this computer. Installing one prepares its Python environment and
+adds it to **Connectors**; it is not tied to a project, and every call asks for your approval.
+
+- **YouTube transcripts** — lists a video's transcripts, reads them and finds where something
+  is said. It needs no account or key.
+- **Google Docs, Sheets and Slides** — finds, reads and edits your files and reads their
+  comments. It cannot delete, move or share them. It needs your own Google OAuth client, a
+  one-time setup explained in the plugin's README.
 
 ## skill-pack :: How do I use the engineering skills (grill-with-docs, tdd, code-review…)?
 
@@ -848,6 +873,10 @@ Beyond basic LaTeX file editing, OpalaBot includes powerful built-in tools and c
 - **Native Document Exporters (`create_docx_file`, `create_pptx_file`)** — the assistant
   can generate formatted Microsoft Word (`.docx`) and PowerPoint (`.pptx`) presentations
   natively, complete with styled headings, tables, bullet lists, and embedded images.
+- **Office Conversion (LibreOffice)** — right-click a document in the file explorer and choose
+  **Convert to PDF (LibreOffice)**, or ask the assistant to convert it (with the Office
+  documents feature on for its model). It uses the LibreOffice installed on your computer;
+  OpalaBot does not bring one.
 - **Live Web Search** — the assistant can search the web in real-time to look up CTAN
   package documentation, LaTeX error solutions, bibtex citations, or library syntax.
   The built-in search engine (and the fallback used when the metasearch is blocked)
@@ -875,6 +904,11 @@ Beyond basic LaTeX file editing, OpalaBot includes powerful built-in tools and c
   speech-to-text.
 - **Diagnostic Activity & Thoughts** — expandable "AI Thoughts" blocks on assistant
   messages let you inspect the model's reasoning trace without cluttering the final text.
+  While a turn runs, a line in the chat says what it is doing now (the tool, its target and for
+  how long), so a slow step does not look like a stalled one.
+- **Long turns keep the computer awake** — during a turn longer than 20 seconds, OpalaBot asks
+  the system not to sleep for lack of use. The screen may still go dark, and closing the lid or
+  choosing Sleep works as always.
 - **Docker Sandbox (Experimental)** — opt-in execution of commands and scripts within an
   isolated Docker container mounted to your project folder.
 - **Monitor Agents (Experimental)** — background watchers that notify you, or wake a chat
@@ -887,6 +921,10 @@ Beyond basic LaTeX file editing, OpalaBot includes powerful built-in tools and c
 - **Connectors (MCP)** — let the assistant use external services (a social network, an
   issue tracker, a local server) through MCP servers you connect. See *How do I connect
   external services (MCP connectors)?*
+- **Claude Code and Antigravity CLI in the chat** — conversations answered by those agents, in
+  the same chat panel. See *How do I talk to Claude Code or Antigravity CLI in the chat?*
+- **Plugins and hooks** — add-ons in Claude Code's format, and commands of yours that run at
+  fixed moments. See *How do I use plugins and hooks?*
 
 ## docker-sandbox :: What is the Docker sandbox and how does it work?
 
@@ -1198,10 +1236,58 @@ catalog entry takes your app's bearer token instead.
 
 **Good to know.**
 
-- Tool descriptions and results come from the server; the assistant treats them as data.
+- Tool descriptions and results come from the server; the assistant treats them as data. A
+  server may also send instructions for its own tools, and the assistant receives them.
+- The Asset Store's **MCP plugins** tab has more servers ready to install, such as YouTube
+  transcripts and Google Docs, Sheets and Slides.
 - If a connector says it needs authorization, open Connectors and click **Connect** again.
   **Sign out** deletes the stored credentials.
 - From the terminal: `/connectors` (see `/help /connectors`).
+
+## plugins-hooks :: How do I use plugins and hooks?
+
+**A plugin** is a folder in Claude Code's layout that brings together hooks, MCP servers and
+skills. You install and manage plugins **from a terminal** (OpalaBot's own terminal panel works):
+
+```
+opalabot plugin install ~/my-plugin       # shows the commands it runs, and asks
+opalabot plugin list                      # the installed ones, and what each brings
+opalabot plugin off my-plugin             # on turns it back on; remove deletes it
+opalabot plugin approval my-plugin mode   # its tools follow the chat's mode
+```
+
+Inside `opalabot --cli`, `/plugins` does the same. An installed plugin applies to every project
+and also works in the window: its skills run as `/<plugin>:<skill>` and appear as always on in the
+skill list, and its servers appear in the Connectors panel. Its MCP tools ask before every call
+unless you choose `mode`. Parts OpalaBot does not use, such as agents and commands, are listed at
+installation.
+
+These are not the Asset Store's **MCP plugins**, which are single tool servers added to Connectors,
+nor OpalaBot's plugin for Claude Code and Antigravity CLI.
+
+**A hook** is a command of yours that OpalaBot runs at a fixed moment. Hooks live in
+`~/.opalabot/hooks.json`, never in a project, and `/hooks` lists them:
+
+| Event | When it runs |
+| --- | --- |
+| `UserPromptSubmit` | You sent a message: what it prints is added for the agent, and exit code 2 refuses the message |
+| `Stop` | The answer is complete: exit code 2 sends the agent back to work |
+| `PreCompact`, `PostCompact` | Before and after the conversation is compacted |
+| `SessionEnd` | You leave a chat in the terminal; it does not run in the window |
+
+This one runs the tests whenever the agent says it is done, and sends it back when they fail:
+
+```json
+{"hooks": {"Stop": [{"hooks": [
+  {"type": "command", "command": "python -m pytest -q 1>&2 || exit 2", "timeout": 300}
+]}]}}
+```
+
+`/help /hooks` has the details. Hooks do not run in the chats of Claude Code and Antigravity CLI,
+which have their own.
+
+⚠️ Install only plugins, and write only hooks, whose commands you know and trust: they run with
+your permissions.
 
 ## external-agents :: How do I use Claude Code or Antigravity CLI with OpalaBot?
 
@@ -1213,11 +1299,14 @@ the document with OpalaBot's own Tectonic. The agent keeps editing files with it
 tools; OpalaBot gives it what only the window has. If you do not use these agents,
 nothing changes: the feature is **off by default**.
 
+This topic is about agents that work **in a terminal** and control the window. To talk to them
+in OpalaBot's own chat panel, see *How do I talk to Claude Code or Antigravity CLI in the chat?*
+
 **Turning it on.** Settings (gear icon) → **External agents (MCP)** → *Let coding agents
 on this computer control this window*. Turn it off there at any time.
 
 **OpalaBot's plugin.** What connects an agent to OpalaBot is a small **plugin** OpalaBot
-installs in the agent itself: it brings OpalaBot's MCP server and the *hooks* that take a
+installs in the agent itself: it connects OpalaBot's MCP server and brings the *hooks* that take a
 **checkpoint of each of the agent's turns**, so Review can show and undo it (see below).
 With the plugin installed, this holds for **every** session of the agent, started from
 OpalaBot or by you in any terminal. Install it in Settings → **External agents (MCP)**,
@@ -1227,11 +1316,13 @@ will run, and runs it only if you agree. They are the agent's own commands; Opal
 not edit the agent's files:
 
 - Claude Code: `claude plugin install opalabot --marketplace … --scope user`
-- Antigravity CLI: `agy plugin install …` (and `agy mcp remove opalabot`, if you had
-  registered the server before with `agy mcp add`, so it is not there twice)
+- Antigravity CLI: `agy plugin install …` for the hooks and `agy mcp add opalabot -- …` for the
+  server, which this agent keeps outside the plugin (an older OpalaBot plugin is uninstalled
+  first)
 
-To remove it, use the **Remove** button (it runs `claude plugin uninstall
-opalabot@opalabot-local` or `agy plugin uninstall opalabot`). If OpalaBot is reinstalled
+To remove it, use the **Remove** button, which also shows its commands first (`claude plugin
+uninstall opalabot@opalabot-local` or `agy plugin uninstall opalabot`, and the ones that remove
+what was registered along with it). If OpalaBot is reinstalled
 somewhere else or updated, Settings shows the plugin as out of date: click **Install
 again**.
 
@@ -1349,6 +1440,61 @@ an agent started outside OpalaBot may fail to connect. OpalaBot warns about this
 turn the access on. To use external agents, install OpalaBot from the `.deb` package or
 with the installer (see *Which systems are supported, and how do I install OpalaBot?*).
 
+## external-chats :: How do I talk to Claude Code or Antigravity CLI in the chat?
+
+If you use **Claude Code** or **Antigravity CLI**, they can answer in OpalaBot's chat panel, in
+chats of their own beside the built-in assistant's. This is **off by default**, and turning it on
+changes nothing in the assistant or its chats.
+
+**Setting it up.** In Settings (gear icon) → **External agents in the chat**, check *Offer Claude
+Code and Antigravity CLI as agents of the chat*. OpalaBot then shows the state of each agent:
+
+- **Install** downloads what is missing from its publisher, after a question that lists it. For
+  Claude Code this can include Node.js and an adapter that connects it to the chat, even if you
+  already use Claude Code.
+- **Sign in** opens the agent's own sign-in. OpalaBot never sees your password or token.
+- An agent that is too old must be updated in a terminal; then click **Check again**.
+
+**Starting a chat.** The **+** of the chats now asks who answers: OpalaBot, Claude Code or
+Antigravity CLI. If an agent cannot be used, the menu says so; click it to see why. The list
+shows these chats after OpalaBot's, with the agent's name in front of the title. Whoever starts a
+chat answers in it to the end.
+
+**During the conversation:**
+
+- The selectors above the chat (model, effort, mode…) are the **agent's own**, and so are the
+  commands that `/` lists.
+- The open file, the other tabs and the selection go with your message, so you can say "this
+  file". Attachments work too.
+- The agent reads files from the disk. If a tab has unsaved text, OpalaBot asks to save it
+  before sending.
+- When the agent asks for permission, the question opens in the window with its own choices. An edit is
+  shown as the text before and after, with the changed words marked. To stop Antigravity CLI from
+  asking about each edit, choose *accept-edits* in the **Mode** selector of the chat.
+- A message you send while it works waits and goes when the turn ends. **Interrupt agent** stops it.
+- The agent's task list, when it makes one, appears above the message box.
+- Each turn that changes files gets a row in **Review**, with the agent's name, and can be undone
+  (except under the `none` Git strategy). You do not need OpalaBot's plugin for this.
+- With the access under **External agents (MCP)** also on, the agent can control the window from
+  the chat, as it does from a terminal.
+
+**What is different from OpalaBot's chats:**
+
+- The conversations stay in the **agent's own history**. OpalaBot keeps no copy, so they are not
+  in the project's export, in cloud sync, on the phone or in the chat search. Deleting such a
+  chat erases it from the agent's history too.
+- You cannot edit a message, branch the chat, clear it or continue an interrupted turn. Renaming
+  and deleting appear only when the agent offers them; Antigravity CLI 1.6.4 does not.
+- The assistant's modes, memory, skills, connectors, registered models and Docker sandbox do not
+  apply. The agent follows its own settings.
+
+**Who pays.** Usage counts on your own account with Anthropic or Google, under their terms. If
+Claude Code finds an API key in your environment, it bills that key and not your plan; the
+settings warn you when that happens.
+
+**Snap.** In the snap, the confinement may hide these programs. Use the `.deb` package or the
+installer.
+
 ## cloud-for-big-data :: When should I use cloud models?
 
 **When your problem involves a large amount of data, use a cloud model.** This is the
@@ -1396,7 +1542,13 @@ Two behaviours follow from that, and both are intentional:
   for a big file is `search_code` to find the line numbers, then `read_content_pos` for
   just that range.
 
-When the window fills anyway, the oldest turns are summarised into a running summary
+**Compaction.** When the window is 80% full, OpalaBot compacts the conversation: the model
+writes a detailed summary and continues from it, and the files it was working on are read again.
+Your messages stay in the chat, where a divider marks the spot and **Show summary** opens the
+text. Type `/compact` to do it when you want, or `/compact focus on the bibliography` to say what
+matters. The threshold is in Project Settings (**Auto-compact Threshold**; `1` turns it off).
+
+If the window fills anyway, the oldest turns are summarised into a running summary
 rather than dropped — and the turn in progress is never evicted.
 
 ## compile-git :: Compiling, the PDF, and reviewing changes
@@ -1420,7 +1572,9 @@ available in the Source Control sidebar and is entirely separate from those chec
 
 **Multiple chats** — a project can hold many conversations. Each one has its own
 history and its own working context, so a long debugging session does not pollute the
-chat where you are writing your paper. Create one with the `+` in the chat sidebar.
+chat where you are writing your paper. Create one with the `+` in the chat sidebar. If you turned
+on the external agents in the chat, the `+` first asks who answers the new one (see *How do I
+talk to Claude Code or Antigravity CLI in the chat?*).
 
 **Memory** — the assistant keeps persistent facts in *core memory* (things worth
 remembering across conversations) and can search the full conversation history of the
@@ -1445,7 +1599,7 @@ of starting over.
 
 **Slash commands** — messages starting with `/` are OpalaBot commands rather than
 prompts: `/help`, `/clear`, `/skills`, `/models`, `/set-main-model <id>`,
-`/set-worker-model <id>`, `/set-team-model <id>`, `/undo`, `/commit <msg>`, and others. Typing `/` opens a
+`/set-worker-model <id>`, `/set-team-model <id>`, `/compact`, `/undo`, `/commit <msg>`, and others. Typing `/` opens a
 list of the commands that narrows as you type: ↑/↓ to pick one, Enter to run it
 (a command that needs an argument is put in the box for you to complete), Tab to
 complete it, Esc to close the list. A command's output opens in a window of its
@@ -1485,6 +1639,27 @@ current chat's model and reasoning effort from a menu, `/continue` to continue a
 interrupted turn, `/compile` to build the PDF with Tectonic, `/cost` to see how full the
 context window is, and `/monitors` to manage the background monitors (experimental; also
 `opalabot monitors`).
+
+**The terminal's own guide** — `/guide` lists its topics and `/guide <topic>` opens one. It
+covers the terminal in more detail than this tutorial does.
+
+**First model** — `/quickstart` opens a menu of ready configurations, including local models
+with their download size and memory use; it opens by itself while no model is registered.
+`/connect` goes from a provider to a working model: sign in or give a key, pick a model and say
+where to use it.
+
+**Images and files** — `@path` in a message attaches an image, PDF, Word or PowerPoint file, and
+`Alt+V` pastes the clipboard's image.
+
+**Settings without the window** — for the model of this chat: `/profile`, `/num-ctx`,
+`/thinking`, `/features` and `/temperature` (every chat on that model gets the change). For the
+rest: `/memory`, `/web-search`, `/sandbox`, `/image-gen` and `/prompt-prefix`.
+
+**Task list** — with the `tasks` feature on (`/features +tasks`), the agent shows the steps of
+longer work and their progress. It appears in the terminal and in ACP editors, not in the window.
+
+**In a code editor** — an editor that speaks ACP (the Agent Client Protocol) can hold the chat:
+configure it with the command `opalabot` and the argument `acp`. Register a model first.
 
 **Claude Code names** — the commands a Claude Code user types by habit work here too:
 `/clear` (also `/new`, `/reset`) starts a new conversation and keeps the old ones,

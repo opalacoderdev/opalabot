@@ -5,6 +5,30 @@ import { useModelValidation } from './useModelValidation';
 import { useCustomDialog } from './CustomDialogProvider';
 import ModelSelect from '../ModelSelect';
 import { globalDefaultModelId } from '../../utils/chatModels.js';
+import { AGENT_LABELS } from '../../utils/externalChats.js';
+
+// OpalaBot or one of the external agents. One already chosen stays selectable
+// while they are turned off, so that opening the settings never changes it.
+function AgentSelect({ label, value, onChange, enabled, hint }) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-col" style={{ gap: '4px' }}>
+      <label className="vscode-sidebar-section-title" style={{ padding: 0 }}>{label}</label>
+      <select className="vscode-settings-input" aria-label={label} value={value} onChange={e => onChange(e.target.value)}>
+        <option value="">OpalaBot</option>
+        {Object.entries(AGENT_LABELS).map(([id, name]) => (
+          <option key={id} value={id} disabled={!enabled && id !== value}>{name}</option>
+        ))}
+      </select>
+      {hint && <span style={{ fontSize: '11px', color: 'var(--vscode-text-muted)' }}>{hint}</span>}
+      {!enabled && (
+        <span style={{ fontSize: '11px', color: value ? 'var(--vscode-fg-warning)' : 'var(--vscode-text-muted)' }}>
+          {t('editProjectModal.externalAgentsOff', 'Claude Code and Antigravity CLI are turned off. Turn them on in Settings > External agents in the chat.')}
+        </span>
+      )}
+    </div>
+  );
+}
 
 // Numeric input helper to avoid repetition in the advanced params grid.
 function ParamNumber({ label, value, onChange, step, min, max, placeholder }) {
@@ -35,6 +59,7 @@ export default function EditProjectModal({
   showAdvancedParams,
   setShowAdvancedParams,
   onOpenDirPicker,
+  externalAgentsEnabled = false,
 }) {
   const { t } = useTranslation();
   const { showAlert } = useCustomDialog();
@@ -405,6 +430,15 @@ export default function EditProjectModal({
           {/* ORQUESTRADOR TAB */}
           {activeTab === 'orquestrador' && (
             <>
+              <AgentSelect
+                label={t('editProjectModal.chatAgent', 'New chats start with')}
+                value={editingProject.chat_agent || ''}
+                onChange={value => setEditingProject(p => ({ ...p, chat_agent: value }))}
+                enabled={externalAgentsEnabled}
+                hint={editingProject.chat_agent
+                  ? t('editProjectModal.chatAgentHint', '{{agent}} answers these chats with its own model, tools and sign-in. The model and parameters below, the worker, teams and plan mode apply only to chats of OpalaBot\'s agent.', { agent: AGENT_LABELS[editingProject.chat_agent] })
+                  : ''}
+              />
               <div className="flex flex-col" style={{ gap: '4px' }}>
                 <label className="vscode-sidebar-section-title" style={{ padding: 0 }}>{t('editProjectModal.mainModel')}</label>
                 {/* The catalog is the only source of project models, so the field cannot
@@ -536,6 +570,18 @@ export default function EditProjectModal({
           {/* WORKER TAB */}
           {activeTab === 'worker' && (
             <div className="flex flex-col" style={{ gap: '14px' }}>
+              <AgentSelect
+                label={t('editProjectModal.workerAgent', 'Helpers run on')}
+                value={editingProject.worker_agent || ''}
+                onChange={value => setEditingProject(p => ({ ...p, worker_agent: value }))}
+                enabled={externalAgentsEnabled}
+                hint={!editingProject.worker_agent ? '' : [
+                  t('editProjectModal.workerAgentHint', 'The helpers OpalaBot\'s agent delegates to run on {{agent}}, with its default model, and use your account there. The worker model below is still what subagents and teams use, and a worker model picked in a chat takes its place in that chat.', { agent: AGENT_LABELS[editingProject.worker_agent] }),
+                  editingProject.worker_agent === 'antigravity'
+                    ? t('editProjectModal.workerAgentAntigravity', 'OpalaBot cannot lock Antigravity CLI against changing files: it is told not to, and a helper that changes a project file is stopped and reported, with the change left in place. Its helper conversations stay in its own history.')
+                    : '',
+                ].filter(Boolean).join(' ')}
+              />
               {/* Worker Model */}
               <div className="flex flex-col" style={{ gap: '4px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>

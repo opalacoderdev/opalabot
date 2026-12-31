@@ -132,6 +132,12 @@ class Agent:
     async def turn_ask(self):
         await self.ask(title="run_command(ls)", kind="execute")
 
+    async def turn_ask_to_edit(self):
+        path = os.path.join(os.sep, "p", "sub", "main.tex")
+        await self.ask(title="File ../p/sub/main.tex", kind="edit", content=[
+            schema.FileEditToolCallContent(type="diff", path=path, old_text="in radians", new_text="in rad"),
+            schema.FileEditToolCallContent(type="diff", path=path, old_text="b", new_text="")])
+
     async def turn_ask_without_refusal(self):
         await self.ask([("allow_once", "ok")], title="run_command(ls)")
 

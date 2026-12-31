@@ -778,6 +778,12 @@
     "pathHintUnix": "Ex: /home/usuario/projetos"
   },
   "editProjectModal": {
+    "chatAgent": "Novos chats começam com",
+    "workerAgent": "Os auxiliares rodam em",
+    "externalAgentsOff": "O Claude Code e o Antigravity CLI estão desligados. Ligue-os em Configurações > Agentes externos no chat.",
+    "chatAgentHint": "O {{agent}} responde esses chats com o modelo, as ferramentas e o login dele. O modelo e os parâmetros abaixo, o worker, as equipes e o modo de plano valem só para os chats do agente do OpalaBot.",
+    "workerAgentHint": "Os auxiliares a quem o agente do OpalaBot delega rodam no {{agent}}, com o modelo padrão dele, e usam a sua conta lá. O modelo do worker abaixo continua valendo para subagentes e equipes, e um modelo de worker escolhido em um chat toma o lugar dele naquele chat.",
+    "workerAgentAntigravity": "O OpalaBot não consegue impedir o Antigravity CLI de alterar arquivos: ele é instruído a não fazer isso, e um auxiliar que altere um arquivo do projeto é interrompido e informado, mas a alteração permanece. As conversas dos auxiliares ficam no histórico dele.",
     "title": "CONFIGURAÇÕES DO PROJETO",
     "internalId": "ID Interno (somente leitura)",
     "displayName": "Nome de Exibição *",
@@ -1084,7 +1090,16 @@
     "no": "Não",
     "yes": "Sim",
     "always": "Sempre Permitir",
-    "cancel": "Cancelar"
+    "cancel": "Cancelar",
+    "askEdit": "Permitir que {{agent}} faça esta alteração?",
+    "askCreate": "Permitir que {{agent}} crie este arquivo?",
+    "askRun": "Permitir que {{agent}} execute este comando no seu computador?",
+    "theAgent": "o agente",
+    "before": "Antes",
+    "after": "Depois",
+    "added": "Texto acrescentado",
+    "removed": "Texto removido",
+    "technical": "Detalhes técnicos"
   },
   "planReview": {
     "title": "Revisão do Plano",
@@ -2382,6 +2397,10 @@
     "prompt": "Um agente externo (pelo servidor MCP do OpalaBot) quer executar {{tool}} neste projeto.{{details}}\n\nPermitir? \"Sempre Permitir\" vale para {{tool}} neste projeto até o acesso de agentes externos ser desligado ou o OpalaBot reiniciar."
   },
   "externalChats": {
+    "projectAgentOff": "Os novos chats deste projeto começam com o {{agent}}, mas os agentes externos estão desligados (Configurações > Agentes externos no chat). Começar este chat com o agente do OpalaBot?",
+    "projectAgentOffTitle": "Agente desligado",
+    "useOpalaBot": "Usar o OpalaBot",
+    "chooseAgent": "Novo chat com outro agente",
     "title": "Agentes externos no chat",
     "enable": "Oferecer o Claude Code e o Antigravity CLI como agentes do chat",
     "hint": "Cada um responde em chats próprios, listados depois dos do OpalaBot, com o seu próprio login e sob os termos de quem o publica. O agente do OpalaBot e os chats dele não mudam. Essas conversas ficam no histórico do Claude Code ou do Antigravity CLI: o OpalaBot não guarda cópia, então elas não aparecem na exportação do projeto, na sincronização em nuvem nem no celular. Desligado por padrão.",

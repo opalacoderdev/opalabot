@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Circle, CircleDot, Loader2, Plus, Settings2 } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Circle, CircleDot, Loader2, Plus, Settings2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { groupChoices, visibleTasks } from '../utils/externalChats.js';
+import { agentName, groupChoices, visibleTasks } from '../utils/externalChats.js';
 
 /**
  * The settings of a chat held by an agent CLI: one selector per option the
@@ -91,7 +91,8 @@ const MENU_ITEM = { display: 'block', width: '100%', textAlign: 'left', padding:
 
 /**
  * "+" of the chats while external agents can answer: it asks which one starts
- * the chat. Without any, the panels keep their own plain button.
+ * the chat. Without any, the panels keep their own plain button. When the project
+ * names an agent for its new chats, "+" starts one with it and the arrow asks.
  */
 export function NewChatMenu({ external, onNewBuiltInChat, disabled = false, color }) {
   const { t } = useTranslation();
@@ -107,6 +108,10 @@ export function NewChatMenu({ external, onNewBuiltInChat, disabled = false, colo
     return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', close); };
   }, [isOpen]);
   const label = t('chatSidebar.newChat', 'New Chat');
+  const preferred = external.defaultAgent;
+  const buttonStyle = { background: 'transparent', border: 'none', cursor: 'pointer', color, display: 'flex', alignItems: 'center', padding: '2px' };
+  const directLabel = preferred ? t('externalChats.newChatWith', 'New chat with {{agent}}', { agent: agentName(preferred) }) : '';
+  const menuLabel = preferred ? t('externalChats.chooseAgent', 'New chat with another agent') : label;
   const item = (key, text, onClick, title) => (
     <button key={key} type="button" role="menuitem" className="vscode-button" style={MENU_ITEM} title={title} onClick={() => { setIsOpen(false); onClick(); }}>
       {text}
@@ -114,17 +119,29 @@ export function NewChatMenu({ external, onNewBuiltInChat, disabled = false, colo
   );
   return (
     <div ref={rootRef} style={{ position: 'relative', display: 'flex' }}>
+      {preferred && (
+        <button
+          type="button"
+          onClick={() => { setIsOpen(false); external.onNewChat(preferred); }}
+          disabled={disabled || external.isCreating}
+          title={directLabel}
+          aria-label={directLabel}
+          style={buttonStyle}
+        >
+          {external.isCreating ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
+        </button>
+      )}
       <button
         type="button"
         onClick={() => setIsOpen(open => !open)}
         disabled={disabled || external.isCreating}
-        title={label}
-        aria-label={label}
+        title={menuLabel}
+        aria-label={menuLabel}
         aria-haspopup="menu"
         aria-expanded={isOpen}
-        style={{ background: 'transparent', border: 'none', cursor: 'pointer', color, display: 'flex', alignItems: 'center', padding: '2px' }}
+        style={buttonStyle}
       >
-        {external.isCreating ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
+        {preferred ? <ChevronDown size={12} /> : external.isCreating ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
       </button>
       {isOpen && (
         <div

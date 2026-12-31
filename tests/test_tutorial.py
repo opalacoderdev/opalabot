@@ -9,6 +9,7 @@ Covers the three contracts the feature rests on:
 """
 
 import json
+from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
@@ -27,6 +28,8 @@ from opalabot.tutorial import (
     topic_menu,
     tutorial_system_block,
 )
+
+ROOT = Path(__file__).resolve().parent.parent
 
 
 # ---------------------------------------------------------------------------
@@ -111,6 +114,7 @@ def test_guide_covers_the_topics_the_tutorial_promises(lang):
         "project-settings", "asset-store", "tools-features",
         "docker-sandbox", "local-models", "local-skills", "cloud-for-big-data",
         "monitors", "skill-pack", "self-config", "prompt-profiles",
+        "external-agents", "external-chats", "plugins-hooks",
     } <= ids
 
 
@@ -516,3 +520,25 @@ def test_agent_teams_topic_clarifies_experimental_status(lang):
     assert "/set-team-model" in answer and ".opalabot/teams/" in answer
     tools = get_topic("tools-features", lang)["answer"]
     assert ("Agent Teams (Experimental)" in tools) or ("Times de Agentes (Experimental)" in tools)
+
+
+@pytest.mark.parametrize("lang", ["en", "pt"])
+def test_external_chats_topic_names_the_setting_and_where_the_chats_stay(lang):
+    """The labels are the window's own, and the user must learn that the feature is
+    off by default and that OpalaBot keeps no copy of these conversations."""
+    locale = "en" if lang == "en" else "pt-BR"
+    with open(f"{ROOT}/gui_src/src/i18n/locales/{locale}.json", encoding="utf-8") as handle:
+        labels = json.load(handle)["externalChats"]
+    text = " ".join(get_topic("external-chats", lang)["answer"].split())
+    for key in ("title", "enable", "install", "signIn", "checkAgain"):
+        assert labels[key] in text, key
+    assert ("off by default" if lang == "en" else "desligado") in text
+    assert ("keeps no copy" if lang == "en" else "não guarda cópia") in text
+
+
+@pytest.mark.parametrize("lang", ["en", "pt"])
+def test_plugins_hooks_topic_names_every_hook_event(lang):
+    from opalabot.hooks import HOOK_EVENTS
+
+    answer = get_topic("plugins-hooks", lang)["answer"]
+    assert [event for event in HOOK_EVENTS if f"`{event}`" not in answer] == []

@@ -28,7 +28,7 @@ import SearchChatsModal from './modals/SearchChatsModal.jsx';
 import ModelSelect from './ModelSelect.jsx';
 import { chatModelChoice, resolveChatModels, withChatModel } from '../utils/chatModels.js';
 import { AgentOptionsToolbar, AgentTaskList, NewChatMenu } from './ExternalChatControls.jsx';
-import { agentLabelOf, builtInChats, chatAbilities, chatLabel, isExternalChat, readAnswer } from '../utils/externalChats.js';
+import { agentLabelOf, agentName, builtInChats, chatAbilities, chatLabel, isExternalChat, readAnswer } from '../utils/externalChats.js';
 import { contextWindowForPanel } from '../utils/contextWindow.js';
 import { isDefaultNewChatName } from '../utils/chatAutoTitle.js';
 import { reportModelNotices } from '../utils/modelNotices.js';
@@ -285,6 +285,8 @@ export default function ChatPanel({
   autoRenamingChatIds = [],
   // The external agents of the chat, null while they are off (App: `externalPanel`).
   external = null,
+  // Asked before a built-in chat when the project's own agent is turned off.
+  confirmBuiltInChat = null,
 }) {
   const { t, i18n } = useTranslation();
   // A chat of Claude Code or Antigravity CLI has the options its agent
@@ -1272,8 +1274,9 @@ export default function ChatPanel({
     processFiles(e.dataTransfer.files);
   };
 
-  const handleCreateChatClick = () => {
+  const handleCreateChatClick = async () => {
     if (!activeProject) return;
+    if (confirmBuiltInChat && !(await confirmBuiltInChat())) return;
     const defaultName = `Chat ${builtInChats(chats).length + 1}`;
     defaultNewChatNameRef.current = defaultName;
     setNewChatName(defaultName);
@@ -1794,7 +1797,9 @@ export default function ChatPanel({
     : chatModels.defaultSource === 'global'
       ? t('chatPanel.globalDefaultModel', 'Global default: {{model}}', { model: catalogModelName(chatModels.defaultModel) })
       : t('chatPanel.selectModel');
-  const workerDefaultLabel = chatModels.workerDefaultSource === 'project'
+  const workerDefaultLabel = activeProject?.worker_agent
+    ? t('chatPanel.projectDefaultModel', 'Project default: {{model}}', { model: agentName(activeProject.worker_agent) })
+    : chatModels.workerDefaultSource === 'project'
     ? t('chatPanel.projectDefaultModel', 'Project default: {{model}}', { model: catalogModelName(chatModels.workerDefault) })
     : t('chatPanel.workerSameAsOrchestrator', 'Same as orchestrator');
 

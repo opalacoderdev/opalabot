@@ -3407,6 +3407,27 @@ input:focus, select:focus, textarea:focus {
   min-width: 0;
 }
 
+/* What an external agent asks to do (ConfirmModal). */
+.approval-question { margin: 16px 0 12px; font-size: 15px; font-weight: 600; line-height: 1.5; color: var(--vscode-text-fg); white-space: pre-wrap; overflow-wrap: anywhere; }
+.approval-note { margin: 0 0 12px; font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.approval-file { margin-bottom: 14px; }
+.approval-file-name { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; font-size: 13px; color: var(--vscode-text-fg); overflow-wrap: anywhere; }
+.approval-change { margin-bottom: 10px; border: 1px solid var(--vscode-border); border-radius: 6px; overflow: hidden; }
+.approval-passage { padding: 8px 12px; border-left: 3px solid; }
+.approval-passage.is-before { border-left-color: var(--diff-text-removed); background: var(--diff-bg-removed); }
+.approval-passage.is-after { border-left-color: var(--diff-text-added); background: var(--diff-bg-added); }
+.approval-passage-label { margin-bottom: 3px; font-size: 11px; font-weight: 600; }
+.is-before > .approval-passage-label { color: var(--diff-text-removed); }
+.is-after > .approval-passage-label { color: var(--diff-text-added); }
+.approval-passage-text { font-size: 13px; line-height: 1.55; color: var(--vscode-text-fg); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.approval-passage-text mark { color: inherit; font-weight: 600; border-radius: 2px; }
+.is-before mark { background: color-mix(in srgb, var(--diff-text-removed) 35%, transparent); text-decoration: line-through; }
+.is-after mark { background: color-mix(in srgb, var(--diff-text-added) 35%, transparent); }
+.approval-code { margin: 0 0 12px; padding: 8px 10px; font-size: 12px; background: var(--vscode-input-bg); border-radius: 4px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.approval-detail-name { margin-bottom: 2px; font-size: 12px; color: var(--vscode-descriptionForeground); }
+.approval-technical { margin-bottom: 14px; font-size: 12px; color: var(--vscode-descriptionForeground); }
+.approval-technical summary { cursor: pointer; margin-bottom: 6px; }
+
 .latex-edit-warning {
   display: flex;
   align-items: flex-start;

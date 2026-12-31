@@ -778,6 +778,12 @@
     "pathHintUnix": "Ex: /home/user/projects"
   },
   "editProjectModal": {
+    "chatAgent": "New chats start with",
+    "workerAgent": "Helpers run on",
+    "externalAgentsOff": "Claude Code and Antigravity CLI are turned off. Turn them on in Settings > External agents in the chat.",
+    "chatAgentHint": "{{agent}} answers these chats with its own model, tools and sign-in. The model and parameters below, the worker, teams and plan mode apply only to chats of OpalaBot's agent.",
+    "workerAgentHint": "The helpers OpalaBot's agent delegates to run on {{agent}}, with its default model, and use your account there. The worker model below is still what subagents and teams use, and a worker model picked in a chat takes its place in that chat.",
+    "workerAgentAntigravity": "OpalaBot cannot lock Antigravity CLI against changing files: it is told not to, and a helper that changes a project file is stopped and reported, with the change left in place. Its helper conversations stay in its own history.",
     "title": "PROJECT SETTINGS",
     "internalId": "Internal ID (read-only)",
     "displayName": "Display Name *",
@@ -1084,7 +1090,16 @@
     "no": "No",
     "yes": "Yes",
     "always": "Always Allow",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "askEdit": "Allow {{agent}} to make this change?",
+    "askCreate": "Allow {{agent}} to create this file?",
+    "askRun": "Allow {{agent}} to run this command on your computer?",
+    "theAgent": "the agent",
+    "before": "Before",
+    "after": "After",
+    "added": "Text added",
+    "removed": "Text removed",
+    "technical": "Technical details"
   },
   "planReview": {
     "title": "Plan Review",
@@ -2329,6 +2344,10 @@
     "prompt": "An external agent (through OpalaBot's MCP server) wants to run {{tool}} on this project.{{details}}\n\nAllow it? \"Always Allow\" applies to {{tool}} in this project until external agent access is turned off or OpalaBot restarts."
   },
   "externalChats": {
+    "projectAgentOff": "New chats of this project start with {{agent}}, but external agents are turned off (Settings > External agents in the chat). Start this chat with OpalaBot's agent instead?",
+    "projectAgentOffTitle": "Agent turned off",
+    "useOpalaBot": "Use OpalaBot",
+    "chooseAgent": "New chat with another agent",
     "title": "External agents in the chat",
     "enable": "Offer Claude Code and Antigravity CLI as agents of the chat",
     "hint": "Each one answers in chats of its own, listed after OpalaBot's, with your own sign-in and under its publisher's terms. OpalaBot's agent and its chats do not change. These conversations stay in the history of Claude Code or Antigravity CLI: OpalaBot keeps no copy, so they are not in the project's export, in cloud sync or on the phone. Off by default.",

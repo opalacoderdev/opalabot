@@ -37,6 +37,7 @@ from acp import schema
 from acp.core import DEFAULT_STDIO_BUFFER_LIMIT_BYTES
 
 from . import __version__
+from .edit_preview import edit_preview
 
 _log = logging.getLogger(__name__)
 
@@ -600,6 +601,10 @@ class AcpAgent:
             # Refusing is always possible, even when the agent offers no such option.
             "options": list(dict.fromkeys(["no", *option_ids])),
             "choices": choices, "call_id": call.tool_call_id, "diffs": diffs,
+            # For the dialog: what kind of action it is, and its edits as a person reads them.
+            # The title cannot name the file: agy writes it from the folder of its process.
+            "kind": call.kind or known.get("kind") or "other", "note": text,
+            "changes": edit_preview(diffs, self._session(session_id).cwd),
             # What is being approved: the title may name only the tool.
             "arguments": known.get("arguments", {}),
             "locations": _locations(call.locations) or known.get("locations", []),

@@ -482,6 +482,13 @@ def _init_schema(db_path: str) -> None:
         except sqlite3.OperationalError:
             pass
 
+        # The external agents a project prefers (docs/specs/external_chats.md):
+        # who starts its new chats and who runs its helpers; empty is OpalaBot.
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(projects)")}
+        for column in ("chat_agent", "worker_agent"):
+            if column not in columns:
+                conn.execute(f"ALTER TABLE projects ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+
         # Project prompt rules are separate from chat and editable core memory.
         if "user_prompt_prefix" not in {row[1] for row in conn.execute("PRAGMA table_info(projects)")}:
             conn.execute("ALTER TABLE projects ADD COLUMN user_prompt_prefix TEXT NOT NULL DEFAULT ''")
@@ -744,6 +751,16 @@ def validated_team_model(model_id) -> str:
     return stored
 
 
+def validated_project_agent(agent) -> str:
+    """Return the external agent to store for a project ("" is OpalaBot), or raise ``ValueError``."""
+    from .agent_clis import AGENT_CLIS
+
+    stored = str(agent or "").strip()
+    if stored and stored not in AGENT_CLIS:
+        raise ValueError(f"Unknown agent '{stored}'. Expected one of: {', '.join(AGENT_CLIS)}")
+    return stored
+
+
 @dataclass(frozen=True)
 class ChatModelResolution:
     """Which model a chat runs on, and where that choice came from.
@@ -809,6 +826,10 @@ class ProjectData:
     worker_model: str = ""   # "" → falls back to the orchestrator's model
     # The model of every agent of a team (start_team); "" → the worker model.
     team_model: str = ""
+    # External agents of the project ("claude", "antigravity"; "" is OpalaBot):
+    # who answers its new chats in the window, and who runs its helpers.
+    chat_agent: str = ""
+    worker_agent: str = ""
     project_name: str = ""
     project_path: str = ""
     skills: list = field(default_factory=lambda: ["opalabot"])
@@ -877,6 +898,8 @@ PROJECT_SETTINGS_FIELDS = (
     "model",
     "worker_model",
     "team_model",
+    "chat_agent",
+    "worker_agent",
     "model_params",
     "worker_model_params",
     "api_key",
@@ -987,7 +1010,7 @@ class ProjectStore:
     def list_projects(self) -> list[dict]:
         with _transaction(self.db_path) as conn:
             rows = conn.execute(
-                "SELECT name, project_name, project_path, created_at, updated_at, mode, model, worker_model, team_model, description, model_params, worker_model_params, use_shared_memory, main_file, git_root_path, compile_on_save_partial, compile_on_save_full, user_prompt_prefix, user_memory_mode FROM projects ORDER BY updated_at DESC"
+                "SELECT name, project_name, project_path, created_at, updated_at, mode, model, worker_model, team_model, chat_agent, worker_agent, description, model_params, worker_model_params, use_shared_memory, main_file, git_root_path, compile_on_save_partial, compile_on_save_full, user_prompt_prefix, user_memory_mode FROM projects ORDER BY updated_at DESC"
             ).fetchall()
             res = []
             for r in rows:
@@ -1314,6 +1337,8 @@ class ProjectStore:
                 model=_available_project_model(row["model"]),
                 worker_model=_available_project_model(row["worker_model"] if "worker_model" in row.keys() else (row["alternative_model"] if "alternative_model" in row.keys() else "")),
                 team_model=_available_project_model(row["team_model"] if "team_model" in row.keys() else ""),
+                chat_agent=row["chat_agent"],
+                worker_agent=row["worker_agent"],
                 project_name=row["project_name"],
                 project_path=row["project_path"],
                 skills=json.loads(row["skills"]),
@@ -1405,7 +1430,7 @@ class ProjectStore:
 
         with _transaction(self.db_path) as conn:
             conn.execute(
-                """UPDATE projects SET updated_at=?, mode=?, model=?, worker_model=?, team_model=?, project_name=?, project_path=?,
+                """UPDATE projects SET updated_at=?, mode=?, model=?, worker_model=?, team_model=?, chat_agent=?, worker_agent=?, project_name=?, project_path=?,
                    skills=?, description=?, request=?, plan_text=?, subplans=?, results=?, core_memory=?, model_params=?, worker_model_params=?, use_shared_memory=?, main_file=?, git_root_path=?, compile_on_save_partial=?, compile_on_save_full=?, user_prompt_prefix=?, user_memory_mode=? WHERE name=?""",
                 (
                     now,
@@ -1413,6 +1438,8 @@ class ProjectStore:
                     project.model,
                     project.worker_model,
                     getattr(project, "team_model", ""),
+                    getattr(project, "chat_agent", ""),
+                    getattr(project, "worker_agent", ""),
                     project.project_name,
                     project.project_path,
                     json.dumps(_skills, ensure_ascii=False),

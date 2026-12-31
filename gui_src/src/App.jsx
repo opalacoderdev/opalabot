@@ -94,7 +94,7 @@ import MonitorsModal from './components/modals/MonitorsModal';
 import ConnectorsModal from './components/modals/ConnectorsModal';
 import useMonitorBridge from './hooks/useMonitorBridge';
 import useExternalChats from './hooks/useExternalChats.js';
-import { agentLabelOf, isExternalChat, readAnswer, updateChats, withChatTitle, withExternalChats } from './utils/externalChats.js';
+import { agentLabelOf, agentName, isExternalChat, newChatAgent, readAnswer, updateChats, withChatTitle, withExternalChats } from './utils/externalChats.js';
 import useWindowCommandChannel from './hooks/useWindowCommandChannel';
 import { answerIdeCommand } from './utils/windowCommandChannel.js';
 import { MODEL_NOTICES_EVENT, reportModelNotices } from './utils/modelNotices.js';
@@ -1092,8 +1092,9 @@ export default function App() {
     onChats: useCallback((list) => setAllChats(prev => withExternalChats(prev, list)), []),
     onError: (message) => addLog('error', t('externalChats.logError', 'External agents: {{error}}', { error: message })),
   });
+  // The new chat, or null when it could not be started (the user was told why).
   const handleNewExternalChat = async (agent) => {
-    if (!activeProject || isCreatingExternalChat) return;
+    if (!activeProject || isCreatingExternalChat) return null;
     const projectName = activeProject.name;
     setIsCreatingExternalChat(true);
     try {
@@ -1102,16 +1103,19 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ project_name: projectName, agent }),
       }));
-      if (activeProjectNameRef.current !== projectName) return;
+      if (activeProjectNameRef.current !== projectName) return null;
       setChats(prev => [chat, ...prev.filter(entry => entry.id !== chat.id)]);
+      chatsRef.current = [chat, ...chatsRef.current.filter(entry => entry.id !== chat.id)];
       setExternalOptions({ chatId: chat.id, options: chat.options || [] });
       setActiveChatId(chat.id);
       setActiveProject(prev => prev ? { ...prev, current_chat_id: chat.id } : null);
       setChatContextUsage(null);
       setChatMessages([]);
       setTerminalLogs([]);
+      return chat;
     } catch (err) {
       setAlertMessage(t('externalChats.createFailed', 'Could not start the chat: {{error}}', { error: err.message }));
+      return null;
     } finally {
       setIsCreatingExternalChat(false);
     }
@@ -3996,7 +4000,7 @@ export default function App() {
     setEditProjError('');
     const compileOnSaveFull = fresh.compile_on_save_full === true;
     const compileOnSavePartial = !compileOnSaveFull && fresh.compile_on_save_partial !== false;
-    const newState = { user_prompt_prefix: fresh.user_prompt_prefix || '', name: fresh.name, project_name: fresh.project_name || fresh.name, project_path: fresh.project_path || '', main_file: fresh.main_file || '', git_root_path: fresh.git_root_path || '', compile_on_save_partial: compileOnSavePartial, compile_on_save_full: compileOnSaveFull, model: fresh.model || '', worker_model: fresh.worker_model || '', team_model: fresh.team_model || '', mode: fresh.mode || 'auto', description: fresh.description || '', model_params: fresh.model_params || {}, worker_model_params: fresh.worker_model_params || {}, api_key: fresh.api_key || '', api_base: fresh.api_base || '', worker_api_key: fresh.worker_api_key || '', worker_api_base: fresh.worker_api_base || '', use_shared_memory: fresh.use_shared_memory ?? false, user_memory_mode: fresh.user_memory_mode || 'off' };
+    const newState = { user_prompt_prefix: fresh.user_prompt_prefix || '', name: fresh.name, project_name: fresh.project_name || fresh.name, project_path: fresh.project_path || '', main_file: fresh.main_file || '', git_root_path: fresh.git_root_path || '', compile_on_save_partial: compileOnSavePartial, compile_on_save_full: compileOnSaveFull, model: fresh.model || '', worker_model: fresh.worker_model || '', team_model: fresh.team_model || '', chat_agent: fresh.chat_agent || '', worker_agent: fresh.worker_agent || '', mode: fresh.mode || 'auto', description: fresh.description || '', model_params: fresh.model_params || {}, worker_model_params: fresh.worker_model_params || {}, api_key: fresh.api_key || '', api_base: fresh.api_base || '', worker_api_key: fresh.worker_api_key || '', worker_api_base: fresh.worker_api_base || '', use_shared_memory: fresh.use_shared_memory ?? false, user_memory_mode: fresh.user_memory_mode || 'off' };
     setEditingProject(newState);
   };
 
@@ -4008,7 +4012,7 @@ export default function App() {
     try {
       const res = await fetch('/api/opalabot/update-project', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ project_name: editingProject.name, user_prompt_prefix: editingProject.user_prompt_prefix, display_name: editingProject.project_name, project_path: editingProject.project_path, main_file: editingProject.main_file, git_root_path: editingProject.git_root_path || '', compile_on_save_partial: editingProject.compile_on_save_partial === true && editingProject.compile_on_save_full !== true, compile_on_save_full: editingProject.compile_on_save_full === true, model: editingProject.model, worker_model: editingProject.worker_model, team_model: editingProject.team_model || '', mode: editingProject.mode, description: editingProject.description, model_params: editingProject.model_params, worker_model_params: editingProject.worker_model_params, use_shared_memory: editingProject.use_shared_memory, user_memory_mode: editingProject.user_memory_mode || 'off', chat_id: activeChatId }),
+        body: JSON.stringify({ project_name: editingProject.name, user_prompt_prefix: editingProject.user_prompt_prefix, display_name: editingProject.project_name, project_path: editingProject.project_path, main_file: editingProject.main_file, git_root_path: editingProject.git_root_path || '', compile_on_save_partial: editingProject.compile_on_save_partial === true && editingProject.compile_on_save_full !== true, compile_on_save_full: editingProject.compile_on_save_full === true, model: editingProject.model, worker_model: editingProject.worker_model, team_model: editingProject.team_model || '', chat_agent: editingProject.chat_agent || '', worker_agent: editingProject.worker_agent || '', mode: editingProject.mode, description: editingProject.description, model_params: editingProject.model_params, worker_model_params: editingProject.worker_model_params, use_shared_memory: editingProject.use_shared_memory, user_memory_mode: editingProject.user_memory_mode || 'off', chat_id: activeChatId }),
       });
       if (res.ok) {
         const updated = await res.json();
@@ -4994,9 +4998,22 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [externalChats.enabled]);
 
+  // The project's new chats belong to an agent that is turned off: the user decides.
+  const agreeToBuiltInChat = async (agent) => {
+    // Dialogs take Enter as OK, from the window: see `saveBeforeExternalTurn`.
+    await new Promise(resolve => setTimeout(resolve, 0));
+    return showConfirm(
+      t('externalChats.projectAgentOff', 'New chats of this project start with {{agent}}, but external agents are turned off (Settings > External agents in the chat). Start this chat with OpalaBot\'s agent instead?', { agent: agentName(agent) }),
+      t('externalChats.projectAgentOffTitle', 'Agent turned off'),
+      { okLabel: t('externalChats.useOpalaBot', 'Use OpalaBot') },
+    );
+  };
+  const { agent: projectChatAgent, blocked: projectChatAgentOff } = newChatAgent(activeProject, externalChats.enabled);
+
   // What the chat panels need of the external agents; null while they are off,
   // and then the panels are the built-in ones.
   const externalPanel = externalChats.enabled ? {
+    defaultAgent: projectChatAgent,
     agents: externalChats.agents,
     problems: externalChats.problems,
     isCreating: isCreatingExternalChat,
@@ -5049,7 +5066,11 @@ export default function App() {
     let targetChatId = options.chatIdOverride || activeChatId;
     // A chat of Claude Code or Antigravity CLI: its commands are messages, and
     // nothing of the built-in store (a retry's place, a resume) applies to it.
-    const external = isExternalChat(targetChatId);
+    let external = isExternalChat(targetChatId);
+    // With no chat open the message starts one, with the agent the project names.
+    // A scripted turn (a monitor, a resume, a skill) is always OpalaBot's.
+    const startsExternalChat = !targetChatId && Boolean(projectChatAgent) && !options.resumeInterrupted && options.overrideText === undefined;
+    if (startsExternalChat && !projectChatAgentOff) external = true;
 
     let userText = '';
     let displayText = '';
@@ -5128,6 +5149,17 @@ export default function App() {
     }
     // Taken before any request below is made; every exit from here on releases it.
     localTurnRef.current = true;
+    if (startsExternalChat) {
+      const agreed = !projectChatAgentOff || await agreeToBuiltInChat(projectChatAgent);
+      const chat = agreed && external ? await handleNewExternalChat(projectChatAgent) : null;
+      if (!agreed || (external && !chat)) {
+        setChatInput(prev => (prev.trim() ? prev : userText));
+        setPendingAttachments(prev => (prev.length ? prev : attachmentsSnapshot));
+        localTurnRef.current = false;
+        return 'not_started';
+      }
+      if (chat) targetChatId = chat.id;
+    }
     if (external && !(await saveBeforeExternalTurn(targetChatId))) {
       setChatInput(prev => (prev.trim() ? prev : userText));
       setPendingAttachments(prev => (prev.length ? prev : attachmentsSnapshot));
@@ -6443,6 +6475,7 @@ export default function App() {
                 onAutoRenameChat={handleAutoRenameChat}
                 autoRenamingChatIds={autoRenamingChatIds}
                 external={externalPanel}
+                confirmBuiltInChat={projectChatAgentOff ? () => agreeToBuiltInChat(projectChatAgent) : null}
               />
             </div>
 
@@ -6758,6 +6791,7 @@ export default function App() {
               onAutoRenameChat={handleAutoRenameChat}
               autoRenamingChatIds={autoRenamingChatIds}
               external={externalPanel}
+              confirmBuiltInChat={projectChatAgentOff ? () => agreeToBuiltInChat(projectChatAgent) : null}
             />
           )}
           {/* The IDE layout with every panel hidden: say so, and offer them,
@@ -6914,6 +6948,7 @@ export default function App() {
               onAutoRenameChat={handleAutoRenameChat}
               autoRenamingChatIds={autoRenamingChatIds}
               external={externalPanel}
+              confirmBuiltInChat={projectChatAgentOff ? () => agreeToBuiltInChat(projectChatAgent) : null}
             />
 
             {(isLoadingChat || isPending) && (
@@ -7044,6 +7079,7 @@ export default function App() {
           showAdvancedParams={showAdvancedParams}
           setShowAdvancedParams={setShowAdvancedParams}
           onOpenDirPicker={openDirPicker}
+          externalAgentsEnabled={externalChats.enabled}
         />
       )}
 

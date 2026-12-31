@@ -111,6 +111,8 @@ class ExternalChats:
         offered = self._offered()
         answers = await asyncio.gather(*(self.agents[agent].list_chats(cwd) for agent in offered),
                                        return_exceptions=True)
+        from .external_worker import helper_sessions
+
         chats, agents, problems = [], [], []
         for agent, answer in zip(offered, answers):
             if isinstance(answer, (AgentCliError, AcpError)):
@@ -121,7 +123,9 @@ class ExternalChats:
             if isinstance(answer, BaseException):
                 raise answer
             agents.append(self._describe(agent))
-            chats += [{**chat, "id": make_id(agent, chat["id"]), "agent": agent} for chat in answer]
+            helpers = await asyncio.to_thread(helper_sessions, agent)
+            chats += [{**chat, "id": make_id(agent, chat["id"]), "agent": agent}
+                      for chat in answer if chat["id"] not in helpers]
         return {"chats": chats, "agents": agents, "problems": problems}
 
     async def create_chat(self, cwd: str, agent: str) -> dict:

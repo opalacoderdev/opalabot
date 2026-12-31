@@ -9,6 +9,19 @@ export const AGENT_LABELS = { claude: 'Claude Code', antigravity: 'Antigravity C
 
 const PREFIX = 'ext:';
 
+/**
+ * Who starts a new chat of a project: `agent` is the external agent it names, or
+ * '' for OpalaBot's. `blocked` says the project names one while external agents
+ * are off: the caller asks the user, and never starts another agent silently.
+ */
+export function newChatAgent(project, enabled) {
+  const agent = String(project?.chat_agent || '').trim();
+  return { agent, blocked: Boolean(agent) && !enabled };
+}
+
+/** The label of an agent by its id. */
+export const agentName = (agent) => AGENT_LABELS[agent] || agent;
+
 /** Whether an external agent holds the chat: its id says so. */
 export const isExternalChat = (chatId) => typeof chatId === 'string' && chatId.startsWith(PREFIX);
 
@@ -96,6 +109,27 @@ export function approvalDetails(request) {
   return Object.entries(request.arguments || {})
     .map(([name, value]) => ({ name, value: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }))
     .filter(({ value }) => value && !(request.prompt || '').includes(value));
+}
+
+/**
+ * How the dialog presents what an external agent asks to do: `action` is 'edit',
+ * 'create', 'run' or 'other', and `technical` is the raw call, which the dialog
+ * folds away. An action it cannot say in plain words is 'other' and keeps its
+ * arguments in sight (`details`). Null for a request of OpalaBot's own agent.
+ */
+export function approvalView(request) {
+  if (!request?.choices) return null;
+  const changes = request.changes || [];
+  const args = request.arguments || {};
+  const technical = Object.keys(args).length ? JSON.stringify(args, null, 2) : '';
+  const base = { agent: request.agent || '', changes: [], command: '', note: request.note || '', details: [], technical };
+  if (changes.some(file => file.passages.length > 0 || file.created)) {
+    return { ...base, action: changes.every(file => file.created) ? 'create' : 'edit', changes };
+  }
+  // Antigravity CLI's name for it, then Claude Code's.
+  const command = request.kind === 'execute' ? args.CommandLine || args.command : '';
+  if (typeof command === 'string' && command) return { ...base, action: 'run', command };
+  return { ...base, action: 'other', note: '', details: approvalDetails(request) };
 }
 
 /** An endpoint's answer, or an Error with the server's own message. */

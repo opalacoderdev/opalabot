@@ -4435,6 +4435,14 @@ class AsyncHTTPServer:
                 except ValueError as e:
                     self.send_response(writer, 400, json.dumps({"error": str(e)}).encode(), "application/json")
                     return
+            for agent_field in ("chat_agent", "worker_agent"):
+                if agent_field in data:
+                    from opalabot.project import validated_project_agent
+                    try:
+                        setattr(project, agent_field, validated_project_agent(data[agent_field]))
+                    except ValueError as e:
+                        self.send_response(writer, 400, json.dumps({"error": str(e)}).encode(), "application/json")
+                        return
             if "description" in data:
                 project.description = data["description"]
             previous_mode = project.mode
@@ -4584,6 +4592,8 @@ class AsyncHTTPServer:
                 "model": project.model,
                 "worker_model": project.worker_model,
                 "team_model": project.team_model,
+                "chat_agent": project.chat_agent,
+                "worker_agent": project.worker_agent,
                 "mode": project.mode,
                 "description": project.description,
                 "user_prompt_prefix": project.user_prompt_prefix,

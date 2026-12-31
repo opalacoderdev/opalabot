@@ -18,6 +18,8 @@ export default function ChatSidebar({
   autoRenamingChatIds = [],
   // The external agents of the chat, null while they are off (App: `externalPanel`).
   external = null,
+  // Asked before a built-in chat when the project's own agent is turned off.
+  confirmBuiltInChat = null,
 }) {
   const { t } = useTranslation();
   const { showPrompt, showAlert } = useCustomDialog();
@@ -59,8 +61,9 @@ export default function ChatSidebar({
 
   const handleSwitchChat = onSwitchChat;
 
-  const handleCreateChatClick = () => {
+  const handleCreateChatClick = async () => {
     if (!activeProject) return;
+    if (confirmBuiltInChat && !(await confirmBuiltInChat())) return;
     const defaultName = `Chat ${builtInChats(chats).length + 1}`;
     defaultNewChatNameRef.current = defaultName;
     setNewChatName(defaultName);

@@ -456,6 +456,7 @@ def _skill_catalog(skills: list[dict], project_model: str | None,
     that says what is wrong with it.
     """
     from .config import model_supports_vision
+    from .external_worker import SEES_IMAGES, agent_label, worker_agent_for
 
     helpers, instructions, invalid = [], [], []
     for skill in skills:
@@ -468,6 +469,10 @@ def _skill_catalog(skills: list[dict], project_model: str | None,
             # by typing `/name`, so it costs the agent no context and is never a
             # target the agent could pick by itself.
             continue
+        elif role == HELPER_ROLE and worker_agent_for(project, skill):
+            agent = worker_agent_for(project, skill)
+            vision = "yes" if SEES_IMAGES.get(agent) else "no"
+            helpers.append(f"- {skill['name']}: {description} [model: {agent_label(agent)}; vision: {vision}]")
         elif role == HELPER_ROLE:
             model = _helper_model_for(skill, project_model, project_worker)
             vision = "yes" if model_supports_vision(model, _helper_vision_params(project, model)) else "no"
@@ -677,7 +682,10 @@ def build_run_skill_tool(
                 "SKILL.md needs fixing."
             )
 
-        model = _helper_model_for(meta, project_model, project_worker)
+        # Claude Code or Antigravity CLI, when the project names one as its worker.
+        from .external_worker import ExternalHelper, ExternalWorkerError, agent_label, worker_agent_for
+        worker_agent = worker_agent_for(_project_ref, meta)
+        model = agent_label(worker_agent) if worker_agent else _helper_model_for(meta, project_model, project_worker)
 
         # Write the request to a fixed temp file so the sub-agent never has to
         # shell-quote a complex request (parens/quotes in the request would break
@@ -726,161 +734,188 @@ def build_run_skill_tool(
                 f"When a script needs the request, pass it as --request-file {request_file} "
                 f"(do NOT type the request text into the command — use the file).\n"
             )
-        # The chat's reasoning effort covers the whole turn, delegation included:
-        # a worker runs at it too. Its own catalog entry still decides whether it
-        # reasons at all -- a worker model without `supports_thinking` is sent no
-        # effort (`get_agent_llm_kwargs`).
-        worker_kwargs = get_agent_llm_kwargs(
-            "worker",
-            reasoning_effort_override=getattr(_project_ref, "chat_reasoning_effort", "") or None,
-        )
-        # One decision, one source: `think` is in worker_kwargs only when the
-        # worker model's catalog entry declares `supports_thinking`
-        # (config.resolve_think_request), and that is exactly when there is an
-        # isolated reasoning channel to publish.
-        worker_publishes_reasoning = bool(worker_kwargs.get("think"))
-
-        # Decided on the catalog name, before provider routing, exactly as the
-        # catalog the main agent read decided it (`_skill_catalog`).
-        from .config import model_supports_vision
-        helper_vision = model_supports_vision(model, _helper_vision_params(_project_ref, model))
-
-        # Resolved before the ollama_chat/ remap below, so the models_store lookup
-        # (keyed on the stored "ollama/<name>" id) still matches.
-        from .config import model_prompt_profile
-        from .prompt_profiles import get_profile, skill_body_variant
-        worker_profile = model_prompt_profile(model)
-        worker_profile_spec = get_profile(worker_profile)
-
-        # Re-resolve the skill (and parent, if any) body for the profile now that
-        # the worker's model is known. Frontmatter (model/extends) was already
-        # read above from the canonical SKILL.md and is profile-independent.
-        if skill_body_variant(worker_profile):
-            profiled = parse_skill_md(skill_dir, profile=worker_profile)
-            if profiled and profiled.get("body"):
-                body_for_profile = profiled["body"]
-                if parent_dir:
-                    profiled_parent = parse_skill_md(parent_dir, profile=worker_profile)
-                    if profiled_parent and profiled_parent.get("body"):
-                        body_for_profile = profiled_parent["body"] + "\n\n" + body_for_profile
-                meta["body"] = body_for_profile
-
-        from .config import resolve_model_route
-        model = resolve_model_route(model, worker_kwargs)
-        
-        # Strip /v1 from the end because Ollama native providers expect the root URL
-        if worker_kwargs.get("api_base"):
-            if model.startswith("ollama/") or model.startswith("ollama_chat/"):
-                if worker_kwargs["api_base"].endswith("/v1"):
-                    worker_kwargs["api_base"] = worker_kwargs["api_base"][:-3]
-                elif worker_kwargs["api_base"].endswith("/v1/"):
-                    worker_kwargs["api_base"] = worker_kwargs["api_base"][:-4]
-
-        native_tool_instruction = (
-            _NATIVE_TOOL_CALL_REMINDER if _needs_native_tool_call_reminder(model) else ""
-        )
-
-        # Helpers get the helper toolset and return their report as normal text.
-        # Resolved before the prompt, which lists exactly these tools -- including
-        # the front-end filter, so the helper's prompt and its toolset agree.
-        from .prompt_surface import tools_for_surface
-        tools = tools_for_surface(list(get_helper_tools(vision=helper_vision)))
-
-        system = (
-            worker_profile_spec["worker_intro"]()
-            + worker_profile_spec["worker_tools_block"](tools)
-            + "# Metadata: "
-            + f"{meta['body']}\n\n"
-            + f"You are carrying out the '{skill_name}' helper skill. "
-            + f"The project directory is: {project_path}\n"
-            + f"Your scratch area is: {os.path.join(project_path, '.opalabot')}\n"
-            + f"The skill directory is: {skill_dir}\n"
-            + f"{scripts_hint}"
-            + f"{request_hint}"
-            + "IMPORTANT: Write scratch files (notes, plans, JSON) only through the file tools, "
-            + "never by echoing them through run_command. "
-            + worker_profile_spec["worker_recommendations"]()
-            + worker_profile_spec["achievements_instructions"]()
-            + f"{native_tool_instruction}"
-        )
-
         memgpt._current_worker_messages = []
-
-        from .config import get_project_agent_params
-        worker_agent_params = get_project_agent_params("worker")
-
-        sub_agent = LLMAgentBlock(
-            name=f"skill_{skill_name}",
-            user_prompt_prefix=getattr(_project_ref, "user_prompt_prefix", ""),
-            system_prompt=system,
-            model=model,
-            tools=tools,
-            model_kwargs=worker_kwargs,
-            use_shared_router=False,
-            max_iterations=worker_agent_params.get("max_iterations", None),
-            max_tool_calls=worker_agent_params.get("max_tool_calls", 40),
-            loop_detection=worker_agent_params.get("loop_detection", True),
-            loop_detection_limit=worker_agent_params.get("loop_detection_limit", 3),
-        )
-        from .litellm_compat import wrap_agent_litellm_compat
-        from .token_usage import attach_usage_tracking
-        wrap_agent_litellm_compat(sub_agent)
-        attach_usage_tracking(sub_agent)
-
-        from opalabot.agent_stdin import _provider_wait_payload, _record_turn_thought, print_event
-
-        object.__setattr__(sub_agent, "model", model)
-        object.__setattr__(sub_agent, "model_kargs", worker_kwargs)
-        object.__setattr__(sub_agent, "model_kwargs", worker_kwargs)
-        object.__setattr__(sub_agent, "use_shared_router", False)
-        
-        worker_think_splitter = None
-        if worker_kwargs.get("stream", False):
-            thought_chunks = []
-
-            def _worker_on_thinking(chunk: str) -> None:
-                if _record_turn_thought(chunk):
-                    thought_chunks.append(chunk)
-                    print_event("thought", {"content": chunk, "agent": f"worker:{skill_name}", "_thought_recorded": True})
-
-            def _worker_emit_visible(text: str) -> None:
-                print_event("stream_chunk", {"content": text, "agent": f"worker:{skill_name}"})
-
-            def _worker_retract_visible(text: str) -> None:
-                print_event("stream_retract", {"content": text, "agent": f"worker:{skill_name}"})
-
-            worker_think_splitter = InlineReasoningStreamSplitter(
-                on_visible=_worker_emit_visible,
-                on_thinking=_worker_on_thinking,
-                on_retract=_worker_retract_visible,
-            )
-
-            if worker_publishes_reasoning:
-                sub_agent.on_thinking = _worker_on_thinking
-            sub_agent.on_chunk = worker_think_splitter.feed
-
-        def _worker_on_iteration(_step: int, messages: list) -> None:
-            if worker_think_splitter is not None:
-                worker_think_splitter.begin_response()
-            last = messages[-1] if messages else {}
-            content = last.get("content") or ""
-            if content:
-                print_event("reflection", {"content": str(content), "agent": f"worker:{skill_name}"})
-
-        sub_agent.on_iteration = _worker_on_iteration
-
-        def _worker_on_response_wait(wait) -> None:
-            print_event("provider_wait", _provider_wait_payload(wait, f"worker:{skill_name}"))
-
-        sub_agent.on_response_wait = _worker_on_response_wait
-
-        # The live agent panel (PROJECT_DESIGN 2.35).
         from opalabot import agent_activity
         activity_id = agent_activity.next_id("helper")
+
+        if worker_agent:
+            from .external_worker import helper_system_prompt
+            from opalabot.agent_stdin import _record_turn_thought, print_event
+
+            def _publish_external(event: str, payload: dict) -> None:
+                if event == "thought":
+                    if not _record_turn_thought(payload["content"]):
+                        return
+                    payload = {**payload, "_thought_recorded": True}
+                print_event(event, {**payload, "agent": f"worker:{skill_name}"})
+
+            def _external_tool(phase: str, call: dict) -> None:
+                if phase == "start":
+                    agent_activity.REGISTRY.tool_start(activity_id, call["tool"], call["arguments"])
+                else:
+                    agent_activity.REGISTRY.tool_end(activity_id, call["ok"])
+
+            sub_agent = ExternalHelper(
+                worker_agent,
+                project_path=project_path,
+                system_prompt=helper_system_prompt(
+                    skill_name, meta["body"], project_path, skill_dir, f"{scripts_hint}{request_hint}"),
+                publish=_publish_external,
+                on_tool=_external_tool,
+            )
+        else:
+            # The chat's reasoning effort covers the whole turn, delegation included:
+            # a worker runs at it too. Its own catalog entry still decides whether it
+            # reasons at all -- a worker model without `supports_thinking` is sent no
+            # effort (`get_agent_llm_kwargs`).
+            worker_kwargs = get_agent_llm_kwargs(
+                "worker",
+                reasoning_effort_override=getattr(_project_ref, "chat_reasoning_effort", "") or None,
+            )
+            # One decision, one source: `think` is in worker_kwargs only when the
+            # worker model's catalog entry declares `supports_thinking`
+            # (config.resolve_think_request), and that is exactly when there is an
+            # isolated reasoning channel to publish.
+            worker_publishes_reasoning = bool(worker_kwargs.get("think"))
+
+            # Decided on the catalog name, before provider routing, exactly as the
+            # catalog the main agent read decided it (`_skill_catalog`).
+            from .config import model_supports_vision
+            helper_vision = model_supports_vision(model, _helper_vision_params(_project_ref, model))
+
+            # Resolved before the ollama_chat/ remap below, so the models_store lookup
+            # (keyed on the stored "ollama/<name>" id) still matches.
+            from .config import model_prompt_profile
+            from .prompt_profiles import get_profile, skill_body_variant
+            worker_profile = model_prompt_profile(model)
+            worker_profile_spec = get_profile(worker_profile)
+
+            # Re-resolve the skill (and parent, if any) body for the profile now that
+            # the worker's model is known. Frontmatter (model/extends) was already
+            # read above from the canonical SKILL.md and is profile-independent.
+            if skill_body_variant(worker_profile):
+                profiled = parse_skill_md(skill_dir, profile=worker_profile)
+                if profiled and profiled.get("body"):
+                    body_for_profile = profiled["body"]
+                    if parent_dir:
+                        profiled_parent = parse_skill_md(parent_dir, profile=worker_profile)
+                        if profiled_parent and profiled_parent.get("body"):
+                            body_for_profile = profiled_parent["body"] + "\n\n" + body_for_profile
+                    meta["body"] = body_for_profile
+
+            from .config import resolve_model_route
+            model = resolve_model_route(model, worker_kwargs)
+
+            # Strip /v1 from the end because Ollama native providers expect the root URL
+            if worker_kwargs.get("api_base"):
+                if model.startswith("ollama/") or model.startswith("ollama_chat/"):
+                    if worker_kwargs["api_base"].endswith("/v1"):
+                        worker_kwargs["api_base"] = worker_kwargs["api_base"][:-3]
+                    elif worker_kwargs["api_base"].endswith("/v1/"):
+                        worker_kwargs["api_base"] = worker_kwargs["api_base"][:-4]
+
+            native_tool_instruction = (
+                _NATIVE_TOOL_CALL_REMINDER if _needs_native_tool_call_reminder(model) else ""
+            )
+
+            # Helpers get the helper toolset and return their report as normal text.
+            # Resolved before the prompt, which lists exactly these tools -- including
+            # the front-end filter, so the helper's prompt and its toolset agree.
+            from .prompt_surface import tools_for_surface
+            tools = tools_for_surface(list(get_helper_tools(vision=helper_vision)))
+
+            system = (
+                worker_profile_spec["worker_intro"]()
+                + worker_profile_spec["worker_tools_block"](tools)
+                + "# Metadata: "
+                + f"{meta['body']}\n\n"
+                + f"You are carrying out the '{skill_name}' helper skill. "
+                + f"The project directory is: {project_path}\n"
+                + f"Your scratch area is: {os.path.join(project_path, '.opalabot')}\n"
+                + f"The skill directory is: {skill_dir}\n"
+                + f"{scripts_hint}"
+                + f"{request_hint}"
+                + "IMPORTANT: Write scratch files (notes, plans, JSON) only through the file tools, "
+                + "never by echoing them through run_command. "
+                + worker_profile_spec["worker_recommendations"]()
+                + worker_profile_spec["achievements_instructions"]()
+                + f"{native_tool_instruction}"
+            )
+
+            from .config import get_project_agent_params
+            worker_agent_params = get_project_agent_params("worker")
+
+            sub_agent = LLMAgentBlock(
+                name=f"skill_{skill_name}",
+                user_prompt_prefix=getattr(_project_ref, "user_prompt_prefix", ""),
+                system_prompt=system,
+                model=model,
+                tools=tools,
+                model_kwargs=worker_kwargs,
+                use_shared_router=False,
+                max_iterations=worker_agent_params.get("max_iterations", None),
+                max_tool_calls=worker_agent_params.get("max_tool_calls", 40),
+                loop_detection=worker_agent_params.get("loop_detection", True),
+                loop_detection_limit=worker_agent_params.get("loop_detection_limit", 3),
+            )
+            from .litellm_compat import wrap_agent_litellm_compat
+            from .token_usage import attach_usage_tracking
+            wrap_agent_litellm_compat(sub_agent)
+            attach_usage_tracking(sub_agent)
+
+            from opalabot.agent_stdin import _provider_wait_payload, _record_turn_thought, print_event
+
+            object.__setattr__(sub_agent, "model", model)
+            object.__setattr__(sub_agent, "model_kargs", worker_kwargs)
+            object.__setattr__(sub_agent, "model_kwargs", worker_kwargs)
+            object.__setattr__(sub_agent, "use_shared_router", False)
+        
+            worker_think_splitter = None
+            if worker_kwargs.get("stream", False):
+                thought_chunks = []
+
+                def _worker_on_thinking(chunk: str) -> None:
+                    if _record_turn_thought(chunk):
+                        thought_chunks.append(chunk)
+                        print_event("thought", {"content": chunk, "agent": f"worker:{skill_name}", "_thought_recorded": True})
+
+                def _worker_emit_visible(text: str) -> None:
+                    print_event("stream_chunk", {"content": text, "agent": f"worker:{skill_name}"})
+
+                def _worker_retract_visible(text: str) -> None:
+                    print_event("stream_retract", {"content": text, "agent": f"worker:{skill_name}"})
+
+                worker_think_splitter = InlineReasoningStreamSplitter(
+                    on_visible=_worker_emit_visible,
+                    on_thinking=_worker_on_thinking,
+                    on_retract=_worker_retract_visible,
+                )
+
+                if worker_publishes_reasoning:
+                    sub_agent.on_thinking = _worker_on_thinking
+                sub_agent.on_chunk = worker_think_splitter.feed
+
+            def _worker_on_iteration(_step: int, messages: list) -> None:
+                if worker_think_splitter is not None:
+                    worker_think_splitter.begin_response()
+                last = messages[-1] if messages else {}
+                content = last.get("content") or ""
+                if content:
+                    print_event("reflection", {"content": str(content), "agent": f"worker:{skill_name}"})
+
+            sub_agent.on_iteration = _worker_on_iteration
+
+            def _worker_on_response_wait(wait) -> None:
+                print_event("provider_wait", _provider_wait_payload(wait, f"worker:{skill_name}"))
+
+            sub_agent.on_response_wait = _worker_on_response_wait
+
+        # The live agent panel (PROJECT_DESIGN 2.35).
         agent_activity.REGISTRY.register(
             activity_id, agent_activity.KIND_HELPER, label=skill_name, model=model, parent_id="main",
         )
-        agent_activity.attach(sub_agent, activity_id)
+        if not worker_agent:
+            agent_activity.attach(sub_agent, activity_id)
         activity_status = agent_activity.STATUS_FAILED
 
         os.environ.setdefault(
@@ -951,7 +986,7 @@ def build_run_skill_tool(
         except Exception:
             worker_checkpoint = None
         from .tools import set_worker_context
-        set_worker_context(True, model)
+        set_worker_context(True, "" if worker_agent else model)
         tool_records = []
         try:
             out = await sub_agent.run(AgentInput(prompt=prompt))
@@ -966,6 +1001,12 @@ def build_run_skill_tool(
         except asyncio.CancelledError:
             activity_status = agent_activity.STATUS_CANCELLED
             raise
+        except ExternalWorkerError as e:
+            out_text = (
+                f"[CRITICAL WORKER CRASH] The helper did not finish on {model}, the worker chosen in the "
+                f"project settings, and was not run on another model: {e}\nTell the user."
+            )
+            tool_calls = "?"
         except Exception as e:
             out_text = f"[CRITICAL WORKER CRASH] A exceção não tratada interrompeu o worker: {str(e)}"
             tool_calls = "?"
